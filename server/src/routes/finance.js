@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
 import { wrap, required, bad, today, addDaysISO } from '../util.js';
-import { maybeNotify } from '../line-push.js';
+import { maybeNotify, pushToParent } from '../line-push.js';
 
 const r = Router();
 
@@ -162,6 +162,7 @@ r.post('/invoices/:id/approve-slip', wrap((req, res) => {
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status !== 'pending_verification') throw bad('สถานะต้องเป็น pending_verification');
   run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", today(), inv.id, req.schoolId);
+  let renewedPkg = null;
   if (inv.package_id) {
     const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, req.schoolId);
     const student = get('SELECT * FROM students WHERE id = ? AND school_id = ?', inv.student_id, req.schoolId);
@@ -169,19 +170,40 @@ r.post('/invoices/:id/approve-slip', wrap((req, res) => {
       const up = applyRenewal(student, pkg, inv.category);
       run('UPDATE students SET sessions_remaining = ?, sessions_total = ?, packages_json = ?, course_expires_at = ? WHERE id = ? AND school_id = ?',
         up.sessions_remaining, up.sessions_total, up.packages_json, up.course_expires_at, inv.student_id, req.schoolId);
+      renewedPkg = pkg;
     }
+  }
+  // LINE receipt to the linked parent — closes the loop on the slip they submitted
+  // (fire-and-forget; pushToParent never throws and no-ops when not linked)
+  const stu = get('SELECT name, nickname FROM students WHERE id = ? AND school_id = ?', inv.student_id, req.schoolId);
+  if (stu) {
+    pushToParent(req.schoolId, inv.student_id,
+      `✅ ตรวจสอบสลิปเรียบร้อย ได้รับชำระเงินแล้วค่ะ\nยอด ฿${Number(inv.amount || 0).toLocaleString()} ของน้อง${stu.nickname || stu.name}` +
+      (renewedPkg ? `\n🎫 เติมคอร์ส "${renewedPkg.name}" อีก ${renewedPkg.sessions} ครั้งให้แล้วค่ะ` : '') +
+      `\nขอบคุณค่ะ 🙏`);
   }
   res.json(get('SELECT * FROM invoices WHERE id = ?', inv.id));
 }));
 
 // POST /api/finance/invoices/:id/reject-slip — admin rejects a parent-submitted slip → back to unpaid
 r.post('/invoices/:id/reject-slip', wrap((req, res) => {
-  const inv = get('SELECT id, status FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
+  const inv = get('SELECT id, status, student_id, amount FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!inv) throw bad('invoice not found', 404);
   // never reject a slip on an already-paid invoice: that would flip it back to unpaid
   // without reversing the sessions the payment already granted (free top-up on an unpaid bill).
   if (inv.status === 'paid') throw bad('ใบแจ้งหนี้นี้ชำระแล้ว ไม่สามารถปฏิเสธสลิปได้');
   run("UPDATE invoices SET status = 'unpaid', slip_image = NULL WHERE id = ? AND school_id = ?", inv.id, req.schoolId);
+  // tell the linked parent their slip was rejected — otherwise the bill silently flips
+  // back to unpaid and they believe they've already paid (fire-and-forget, no-op if unlinked)
+  const stu = get('SELECT name, nickname, parent_token FROM students WHERE id = ? AND school_id = ?', inv.student_id, req.schoolId);
+  if (stu) {
+    const portal = `${process.env.APP_URL || 'https://skooldee.com'}/parent.html?token=${stu.parent_token}`;
+    pushToParent(req.schoolId, inv.student_id,
+      `⚠️ สลิปชำระเงินของน้อง${stu.nickname || stu.name} ยังไม่ผ่านการตรวจสอบค่ะ\n` +
+      `ยอดค้างชำระ ฿${Number(inv.amount || 0).toLocaleString()}\n` +
+      `รบกวนตรวจสอบและแนบสลิปใหม่ได้ที่ 👉 ${portal}\n` +
+      `หากโอนแล้วหรือมีข้อสงสัย ติดต่อโรงเรียนได้เลยนะคะ 🙏`);
+  }
   res.json({ ok: true });
 }));
 

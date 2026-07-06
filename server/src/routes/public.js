@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm } from '../util.js';
-import { sendEmail, tplNewEnrollment } from '../email.js';
+import { tplNewEnrollment, tplAdminAlert, emailSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent } from '../line-push.js';
 
 const r = Router();
@@ -269,11 +269,11 @@ r.post('/invoice-slip', wrap(async (req, res) => {
   if (!image) throw bad('image required');
   if (image.length > 3_000_000) throw bad('รูปใหญ่เกินไป (ลองถ่ายใหม่หรือย่อขนาด)');
 
-  const s = get('SELECT id, school_id FROM students WHERE parent_token = ?', token);
+  const s = get('SELECT id, school_id, name, nickname FROM students WHERE parent_token = ?', token);
   if (!s) throw bad('not found', 404);
 
   const inv = get(
-    'SELECT id, status FROM invoices WHERE id = ? AND student_id = ? AND school_id = ?',
+    'SELECT id, status, amount FROM invoices WHERE id = ? AND student_id = ? AND school_id = ?',
     invoiceId, s.id, s.school_id);
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status !== 'unpaid') throw bad('ใบแจ้งหนี้นี้ไม่อยู่ในสถานะที่สามารถแนบสลิปได้');
@@ -281,6 +281,24 @@ r.post('/invoice-slip', wrap(async (req, res) => {
   run("UPDATE invoices SET slip_image = ?, status = 'pending_verification' WHERE id = ? AND school_id = ?",
     image, inv.id, s.school_id);
   res.json({ ok: true });
+
+  // Fire-and-forget: alert the school's owner/admins that a slip is waiting for
+  // review — otherwise it sits in 'pending_verification' until someone happens to
+  // open the finance page. Must never block or fail the parent's submission.
+  const school = get('SELECT name FROM schools WHERE id = ?', s.school_id);
+  const amountTxt = `฿${Number(inv.amount || 0).toLocaleString()}`;
+  emailSchoolAdmins(s.school_id, tplAdminAlert({
+    subject: `💰 สลิปใหม่รอตรวจสอบ: น้อง${s.nickname || s.name} ${amountTxt} — ${(school && school.name) || 'โรงเรียน'}`,
+    title: '💰 มีสลิปโอนเงินใหม่รอตรวจสอบ',
+    intro: `ผู้ปกครองแนบสลิปชำระเงินผ่านหน้าผู้ปกครองของ ${(school && school.name) || 'โรงเรียน'}`,
+    rows: [
+      ['นักเรียน', s.name],
+      ['ยอดตามใบแจ้งหนี้', amountTxt],
+      ['เลขที่ใบแจ้งหนี้', `#${inv.id}`],
+    ],
+    ctaLabel: 'ตรวจสอบสลิป →',
+    hint: 'เปิดเมนู "การเงิน" เพื่อดูสลิปและกดยืนยันหรือปฏิเสธ',
+  })).catch(() => {});
 }));
 
 /**
@@ -378,19 +396,11 @@ async function notifyNewEnrollment(school, data) {
   if (catLabel && CAT_LABELS[catLabel]) catLabel = CAT_LABELS[catLabel];
   else if (data.category && CAT_LABELS[data.category]) catLabel = CAT_LABELS[data.category];
 
-  const admins = all(
-    "SELECT DISTINCT email FROM users WHERE school_id = ? AND role IN ('owner','admin') AND email IS NOT NULL AND email != ''",
-    school.id);
-  if (!admins.length) return;
-
-  const tpl = tplNewEnrollment({
+  await emailSchoolAdmins(school.id, tplNewEnrollment({
     schoolName: school.name || 'โรงเรียน',
     studentName: data.studentName, parentName: data.parentName,
     phone: data.phone, lineId: data.lineId, category: catLabel, note: data.note,
-  });
-  for (const a of admins) {
-    try { await sendEmail({ to: a.email, subject: tpl.subject, html: tpl.html }); } catch { /* swallow */ }
-  }
+  }));
 }
 
 // ============================================================================
@@ -562,6 +572,26 @@ r.post('/book/makeup-request', wrap((req, res) => {
     student.school_id, student.id, category, date, start, end, reason);
 
   res.status(201).json({ ok: true, id: Number(result.lastInsertRowid) });
+
+  // Fire-and-forget: alert the owner/admins so the request doesn't sit pending
+  // until someone opens the make-up review page. Never blocks the parent's request.
+  const school = get('SELECT name, categories_json FROM schools WHERE id = ?', student.school_id);
+  const label = catLabeller(school || {});
+  const dayName = DOW[(new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7] || '';
+  emailSchoolAdmins(student.school_id, tplAdminAlert({
+    subject: `🗓️ คำขอเรียนชดเชยใหม่: น้อง${student.nickname || student.name} — ${(school && school.name) || 'โรงเรียน'}`,
+    title: '🗓️ มีคำขอเรียนชดเชยใหม่รออนุมัติ',
+    intro: `ผู้ปกครองส่งคำขอเรียนชดเชยผ่านหน้าจองคลาสของ ${(school && school.name) || 'โรงเรียน'}`,
+    rows: [
+      ['นักเรียน', student.name],
+      ['วิชา', label(category) || 'ทั่วไป'],
+      ['วันที่ขอ', `${dayName} ${date}`],
+      ['เวลา', `${hhmm(start)}–${hhmm(end)} น.`],
+      ['เหตุผล', reason || '-'],
+    ],
+    ctaLabel: 'พิจารณาคำขอ →',
+    hint: 'เปิดเมนู "ตารางเรียน" ส่วนคำขอเรียนชดเชย เพื่อกดอนุมัติหรือปฏิเสธ',
+  })).catch(() => {});
 }));
 
 // POST /api/public/book/makeup-request/cancel — a parent withdraws their own PENDING request.

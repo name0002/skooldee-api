@@ -8,6 +8,8 @@
  *   await sendEmail({ to, subject, html });
  */
 
+import { all } from './db.js';
+
 const API_KEY   = process.env.RESEND_API_KEY;
 const FROM_ADDR = process.env.EMAIL_FROM || 'skooldee <noreply@skooldee.com>';
 const BRAND_LOGO = 'https://skooldee.com/favicon.svg';
@@ -33,6 +35,20 @@ export async function sendEmail({ to, subject, html, text }) {
   const json = await res.json();
   if (!res.ok) throw Object.assign(new Error(json.message || 'resend error'), { status: res.status });
   return json;
+}
+
+/**
+ * Email a template to every owner/admin of a school. Fire-and-forget friendly:
+ * per-recipient failures are swallowed, and it no-ops when the school has no
+ * admin emails. Callers should still .catch() since the lookup itself can throw.
+ */
+export async function emailSchoolAdmins(schoolId, tpl) {
+  const admins = all(
+    "SELECT DISTINCT email FROM users WHERE school_id = ? AND role IN ('owner','admin') AND email IS NOT NULL AND email != ''",
+    schoolId);
+  for (const a of admins) {
+    try { await sendEmail({ to: a.email, subject: tpl.subject, html: tpl.html }); } catch { /* swallow */ }
+  }
 }
 
 // ─────────────── Email templates ───────────────
@@ -97,6 +113,33 @@ export function tplNewEnrollment({ schoolName, studentName, parentName, phone, l
     ดูใบสมัคร & รับเข้าเรียน →
   </a>
   <p style="color:#999;font-size:12.5px">เปิดเมนู "นักเรียน → ผู้สมัคร" เพื่อกดรับเข้าเรียนหรือปฏิเสธ</p>
+  <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
+  <p style="color:#999;font-size:12px">skooldee · ระบบจัดการโรงเรียนสอนพิเศษ</p>
+</div>`,
+  };
+}
+
+/**
+ * Generic "something needs the admin's attention" alert — used for new payment
+ * slips, teacher leave requests, and parent make-up requests. All values are
+ * escaped here, so callers can pass user input straight in.
+ */
+export function tplAdminAlert({ subject, title, intro, rows, ctaLabel = 'เปิด skooldee →', ctaUrl = 'https://skooldee.com/app', hint }) {
+  return {
+    subject,
+    html: `
+<div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:32px 24px">
+  <div style="font-size:20px;font-weight:700;margin-bottom:6px">${esc(title)}</div>
+  ${intro ? `<p style="color:#555;margin-bottom:18px">${esc(intro)}</p>` : ''}
+  <table style="width:100%;border-collapse:collapse">
+    ${(rows || []).map(([k, v]) => `
+    <tr><td style="padding:8px 12px;background:#f9f9f9;font-weight:600;border-bottom:1px solid #eee;width:32%">${esc(k)}</td>
+        <td style="padding:8px 12px;border-bottom:1px solid #eee">${esc(v)}</td></tr>`).join('')}
+  </table>
+  <a href="${ctaUrl}" style="display:inline-block;margin:22px 0 8px;padding:12px 28px;background:#009488;color:#fff;border-radius:10px;text-decoration:none;font-weight:700">
+    ${esc(ctaLabel)}
+  </a>
+  ${hint ? `<p style="color:#999;font-size:12.5px">${esc(hint)}</p>` : ''}
   <hr style="border:none;border-top:1px solid #eee;margin:24px 0"/>
   <p style="color:#999;font-size:12px">skooldee · ระบบจัดการโรงเรียนสอนพิเศษ</p>
 </div>`,

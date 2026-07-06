@@ -3,6 +3,7 @@ import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm } from '../util.js';
 import { requireRole } from '../auth.js';
 import { pushToParent, pushToTeacher } from '../line-push.js';
+import { tplAdminAlert, emailSchoolAdmins } from '../email.js';
 
 const r = Router();
 
@@ -68,7 +69,30 @@ r.post('/', wrap((req, res) => {
     `INSERT INTO teacher_leaves (school_id, teacher_id, start_date, end_date, leave_type, reason)
      VALUES (?,?,?,?,?,?)`,
     sid, teacherId, start, end, leaveType, reason);
-  res.status(201).json(withTeacher(Number(result.lastInsertRowid), sid));
+  const created = withTeacher(Number(result.lastInsertRowid), sid);
+  res.status(201).json(created);
+
+  // A teacher's own request needs a reviewer — email the owner/admins so it doesn't
+  // sit pending until someone opens the leave page. Skipped when an owner/admin logs
+  // the leave themselves (they're already looking at it). Never blocks the response.
+  if (req.scopeOwn) {
+    const LEAVE_LABEL = { sick: 'ลาป่วย', personal: 'ลากิจ', other: 'อื่นๆ' };
+    const school = get('SELECT name FROM schools WHERE id = ?', sid);
+    const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
+    emailSchoolAdmins(sid, tplAdminAlert({
+      subject: `🙏 คำขอลาใหม่: ${created.teacher_name} (${range}) — ${(school && school.name) || 'โรงเรียน'}`,
+      title: '🙏 มีคำขอลาใหม่รออนุมัติ',
+      intro: `ครูส่งคำขอลาผ่านระบบของ ${(school && school.name) || 'โรงเรียน'}`,
+      rows: [
+        ['ครู', created.teacher_name],
+        ['ประเภท', LEAVE_LABEL[leaveType] || leaveType],
+        ['วันที่ลา', range],
+        ['เหตุผล', reason || '-'],
+      ],
+      ctaLabel: 'พิจารณาคำขอลา →',
+      hint: 'เมื่ออนุมัติ ระบบจะงดคลาสของครูในช่วงวันลาและแจ้งผู้ปกครองให้อัตโนมัติ',
+    })).catch(() => {});
+  }
 }));
 
 // POST /api/leaves/:id/approve — cancel the teacher's classes on those dates + notify parents.
