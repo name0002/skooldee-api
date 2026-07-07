@@ -6,6 +6,7 @@ import { pushRaw, notifyPlatformOwner, pushToParent } from './line-push.js';
 import { applyDiscount } from './routes/finance.js';
 import { nearLimitInfo, courseExpiryInfo } from './util.js';
 import { planAllows } from './plans.js';
+import { emailSchoolAdmins, tplAdminAlert } from './email.js';
 
 const TARGET_HOUR = Number(process.env.DAILY_NOTIFY_HOUR || 7); // Asia/Bangkok local hour
 const TICK_MS = 5 * 60 * 1000; // re-check every 5 minutes
@@ -62,7 +63,8 @@ function catLabeller(catsJson) {
 }
 
 // ---- daily jobs: teacher schedule + birthday greetings ----
-async function runDaily(now) {
+// (exported for tests — production entry point is tick() below)
+export async function runDaily(now) {
   const schools = all("SELECT id, line_token, notify_prefs, categories_json, course_expiry_enabled FROM schools WHERE line_token IS NOT NULL AND line_token != ''");
   for (const school of schools) {
     const p = prefs(school);
@@ -166,14 +168,47 @@ async function runDaily(now) {
     }
   }
 
-  // 4) platform owner: ping when a school's trial expires tomorrow (regardless of
-  // whether that school itself has LINE configured — this is a platform-level alert)
-  const tmr = addDays(now, 1);
-  const trialSchools = all("SELECT name, plan_expires FROM schools WHERE plan = 'trial' AND plan_expires IS NOT NULL");
+  // 4) trial-expiry warnings (regardless of whether the school has LINE configured):
+  //    platform owner gets the 1-day LINE ping (unchanged), and the SCHOOL's own
+  //    owner/admins get an email at 3 days out, 1 day out, and the day after expiry —
+  //    otherwise the plan lapses and LINE notifications just stop silently.
+  //    Exact-date matches + the once-per-day marker keep each notice single-shot.
+  const APP_URL = process.env.APP_URL || 'https://skooldee.com';
+  const thai = (iso) => { const p = iso.split('-'); return `${Number(p[2])} ${THAI_MON[Number(p[1]) - 1]}`; };
+  const in3 = addDays(now, 3), tmr = addDays(now, 1), ytd = addDays(now, -1);
+  const trialSchools = all("SELECT id, name, plan_expires FROM schools WHERE plan = 'trial' AND plan_expires IS NOT NULL");
   for (const sch of trialSchools) {
-    if (sch.plan_expires.slice(0, 10) === tmr.date) {
+    const exp = sch.plan_expires.slice(0, 10);
+    if (exp === tmr.date) {
       await notifyPlatformOwner(`⚠️ ${sch.name} trial หมดอายุพรุ่งนี้ (${tmr.date})`);
     }
+
+    let subject, title, intro;
+    if (exp === in3.date) {
+      subject = `⏳ ช่วงทดลองใช้จะหมดอายุในอีก 3 วัน — ${sch.name}`;
+      title = '⏳ ช่วงทดลองใช้ฟรีจะหมดอายุในอีก 3 วัน';
+      intro = `ช่วงทดลองใช้ฟรีของ ${sch.name} จะสิ้นสุดวันที่ ${thai(exp)} หลังจากนั้นระบบจะหยุดส่งแจ้งเตือน LINE และไม่สามารถเพิ่มนักเรียนใหม่ได้`;
+    } else if (exp === tmr.date) {
+      subject = `⏳ ช่วงทดลองใช้จะหมดอายุพรุ่งนี้ — ${sch.name}`;
+      title = '⏳ ช่วงทดลองใช้ฟรีจะหมดอายุพรุ่งนี้';
+      intro = `พรุ่งนี้ (${thai(exp)}) เป็นวันสุดท้ายของช่วงทดลองใช้ฟรีของ ${sch.name} — อัปเกรดวันนี้เพื่อใช้งานต่อไม่ขาดตอน`;
+    } else if (exp === ytd.date) {
+      subject = `❌ ช่วงทดลองใช้หมดอายุแล้ว การแจ้งเตือน LINE หยุดทำงาน — ${sch.name}`;
+      title = '❌ ช่วงทดลองใช้หมดอายุแล้ว';
+      intro = `ช่วงทดลองใช้ฟรีของ ${sch.name} สิ้นสุดเมื่อวันที่ ${thai(exp)} — ขณะนี้ผู้ปกครองและครูไม่ได้รับแจ้งเตือน LINE แล้ว และไม่สามารถเพิ่มนักเรียนใหม่ได้ ข้อมูลทั้งหมดยังอยู่ครบ อัปเกรดเมื่อไหร่ก็ใช้งานต่อได้ทันที`;
+    } else continue;
+
+    emailSchoolAdmins(sch.id, tplAdminAlert({
+      subject, title, intro,
+      rows: [
+        ['วันหมดอายุ', thai(exp)],
+        ['สิ่งที่หยุดทำงานเมื่อหมดอายุ', 'แจ้งเตือน LINE ถึงผู้ปกครอง/ครู · บิลอัตโนมัติ · การเพิ่มนักเรียนใหม่'],
+        ['ข้อมูลนักเรียน/การเงิน', 'ยังอยู่ครบ ไม่ถูกลบ'],
+      ],
+      ctaLabel: 'เลือกแพ็กเกจ →',
+      ctaUrl: `${APP_URL}/app.html`,
+      hint: 'อัปเกรดได้ในแอป: ตั้งค่า → แพ็กเกจของฉัน (ชำระผ่านบัตรได้ทันที)',
+    })).catch(() => {});
   }
 
   // 5) usage-based recurring auto-billing (runs for ALL schools, not just LINE ones)

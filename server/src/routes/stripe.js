@@ -3,8 +3,20 @@ import { get, run } from '../db.js';
 import { wrap, bad } from '../util.js';
 import { requireAuth } from '../auth.js';
 import { notifyPlatformOwner } from '../line-push.js';
+import { emailSchoolAdmins, tplAdminAlert } from '../email.js';
 import { PLANS } from '../plans.js';
 import Stripe from 'stripe';
+
+const APP_URL = process.env.APP_URL || 'https://skooldee.com';
+// Email the school's own owner/admins about a billing event (fire-and-forget —
+// the Stripe webhook must always answer fast and never fail on a mail problem).
+function emailBillingAlert(schoolId, tpl) {
+  emailSchoolAdmins(schoolId, tplAdminAlert({
+    ...tpl,
+    ctaUrl: `${APP_URL}/app.html`,
+    hint: tpl.hint || 'จัดการการชำระเงิน/บัตรได้ในแอป: ตั้งค่า → แพ็กเกจของฉัน → จัดการการชำระเงิน (Stripe)',
+  })).catch(() => {});
+}
 
 const r = Router();
 
@@ -148,6 +160,14 @@ r.post('/webhook', wrap(async (req, res) => {
         notifyPlatformOwner(`✅ ${school.name} เปลี่ยนแพ็คเป็น ${PLANS[plan]?.label || plan}`);
       } else if (!active) {
         notifyPlatformOwner(`⚠️ ${school.name} subscription หยุดทำงาน (${obj.status})`);
+        // tell the school too — from this moment LINE notifications are OFF
+        emailBillingAlert(school.id, {
+          subject: `❌ แพ็กเกจถูกระงับ การแจ้งเตือน LINE หยุดทำงาน — ${school.name}`,
+          title: '❌ แพ็กเกจของคุณถูกระงับ',
+          intro: `การสมัครสมาชิกของ ${school.name} หยุดทำงาน (สถานะ: ${obj.status}) — ขณะนี้ระบบหยุดส่งแจ้งเตือน LINE ถึงผู้ปกครอง/ครู และไม่สามารถเพิ่มนักเรียนใหม่ได้ ข้อมูลทั้งหมดยังอยู่ครบ`,
+          rows: [['สาเหตุที่พบบ่อย', 'บัตรหมดอายุ / วงเงินไม่พอ / ยกเลิกการต่ออายุ']],
+          ctaLabel: 'แก้ไขการชำระเงิน →',
+        });
       }
     }
   }
@@ -157,6 +177,14 @@ r.post('/webhook', wrap(async (req, res) => {
     if (school) {
       run("UPDATE schools SET plan = 'cancelled', stripe_subscription_id = NULL WHERE id = ?", school.id);
       notifyPlatformOwner(`⚠️ ${school.name} ยกเลิกสมาชิกแล้ว`);
+      emailBillingAlert(school.id, {
+        subject: `❌ การสมัครสมาชิกสิ้นสุดแล้ว — ${school.name}`,
+        title: '❌ การสมัครสมาชิก skooldee สิ้นสุดแล้ว',
+        intro: `แพ็กเกจของ ${school.name} สิ้นสุดการใช้งานแล้ว — ระบบหยุดส่งแจ้งเตือน LINE ถึงผู้ปกครอง/ครู และไม่สามารถเพิ่มนักเรียนใหม่ได้ ข้อมูลนักเรียนและการเงินทั้งหมดยังอยู่ครบ สมัครใหม่เมื่อไหร่ก็ใช้งานต่อได้ทันที`,
+        rows: [],
+        ctaLabel: 'สมัครแพ็กเกจอีกครั้ง →',
+        hint: 'เลือกแพ็กเกจใหม่ได้ในแอป: ตั้งค่า → แพ็กเกจของฉัน',
+      });
     }
   }
 
@@ -169,9 +197,21 @@ r.post('/webhook', wrap(async (req, res) => {
   }
 
   if (event.type === 'invoice.payment_failed') {
-    const school = get('SELECT name FROM schools WHERE stripe_customer_id = ?', obj.customer);
+    const school = get('SELECT id, name FROM schools WHERE stripe_customer_id = ?', obj.customer);
     if (school) {
       notifyPlatformOwner(`⚠️ ${school.name} การชำระเงินล้มเหลว (invoice ${obj.number || obj.id})`);
+      // warn the school BEFORE the subscription lapses — this is the moment the owner
+      // can still fix the card and keep LINE notifications running uninterrupted
+      emailBillingAlert(school.id, {
+        subject: `⚠️ เก็บเงินค่าแพ็กเกจไม่สำเร็จ กรุณาตรวจสอบบัตร — ${school.name}`,
+        title: '⚠️ เก็บเงินค่าแพ็กเกจไม่สำเร็จ',
+        intro: `ระบบเรียกเก็บเงินค่าแพ็กเกจของ ${school.name} ไม่สำเร็จ — Stripe จะลองเรียกเก็บใหม่อัตโนมัติ แต่ถ้ายังไม่สำเร็จแพ็กเกจจะถูกระงับ และการแจ้งเตือน LINE ถึงผู้ปกครองจะหยุดทำงาน`,
+        rows: [
+          ['เลขที่ใบแจ้งหนี้', obj.number || obj.id || '-'],
+          ['สาเหตุที่พบบ่อย', 'บัตรหมดอายุ / วงเงินไม่พอ'],
+        ],
+        ctaLabel: 'อัปเดตบัตร / ชำระเงิน →',
+      });
     }
   }
 
