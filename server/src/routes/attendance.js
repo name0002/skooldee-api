@@ -49,17 +49,40 @@ function classCategory(b) {
   return null;
 }
 
-// adjust a specific subject's remaining inside packages_json (+/- 1, clamped)
+// Which packages_json entry should this class consume? Priority:
+//   1. exact subject match (keys compared trimmed + case-insensitive)
+//   2. a "general" package with no category (catch-all course)
+//   3. the only package a single-course student has
+// Returns -1 for a multi-subject student whose class matches NONE of their
+// courses. The caller must then deduct nothing — the old behavior fell back to
+// the FIRST package, so e.g. a guitar class silently drained the piano balance.
+function packageIndexFor(arr, category) {
+  const norm = (v) => String(v == null ? '' : v).trim().toLowerCase();
+  const key = norm(category);
+  if (key) {
+    const exact = arr.findIndex((p) => norm(p.category) === key);
+    if (exact >= 0) return exact;
+  }
+  const general = arr.findIndex((p) => !norm(p.category));
+  if (general >= 0) return general;
+  return arr.length === 1 ? 0 : -1;
+}
+
+// adjust a specific subject's remaining inside packages_json (+/- 1, clamped).
+// Returns:
+//   null                       → no structured packages (caller adjusts the aggregate only)
+//   { skip: true }             → unattributable class: caller must not deduct ANY session
+//   { json, remaining, label } → adjusted; new per-subject balance for the near-limit notice
 function adjustPackage(student, category, delta) {
   if (!student.packages_json) return null;
   try {
     const arr = JSON.parse(student.packages_json);
     if (!Array.isArray(arr) || !arr.length) return null;
-    let idx = arr.findIndex((p) => p.category === category);
-    if (idx < 0) idx = 0; // no exact subject match → fall back to first enrollment
+    const idx = packageIndexFor(arr, category);
+    if (idx < 0) return { skip: true };
     const p = arr[idx];
     p.sessions_remaining = Math.max(0, Math.min(p.sessions_total || 0, (p.sessions_remaining || 0) + delta));
-    return JSON.stringify(arr);
+    return { json: JSON.stringify(arr), remaining: p.sessions_remaining, label: p.name || p.category || null };
   } catch { return null; }
 }
 
@@ -99,19 +122,20 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   // on every present mark (the notification runs in a separate `if (becameP)` block).
   let subjectRemaining = null;
   let subjectLabel = null;
+  let deductionSkipped = false;
   if (becameP || leftP) {
     const d = becameP ? -1 : 1;
-    remainingAfter = Math.max(0, student.sessions_remaining + d);
-    const pkgJson = adjustPackage(student, classCategory(b), d);
-    // capture per-subject remaining so the near-limit notification is per-course, not aggregate
-    if (pkgJson && becameP) {
-      try {
-        const cat = classCategory(b);
-        const arr = JSON.parse(pkgJson);
-        let pkg = cat ? arr.find((p) => p.category === cat) : null;
-        if (!pkg) pkg = arr[0];
-        if (pkg) { subjectRemaining = pkg.sessions_remaining; subjectLabel = pkg.name || pkg.category || null; }
-      } catch { /* ignore */ }
+    const adj = adjustPackage(student, classCategory(b), d);
+    if (adj && adj.skip) {
+      // multi-subject student, class matches none of their courses → consume nothing
+      // (neither a package nor the aggregate; deducting a sibling course corrupts a
+      // paid balance). Attendance + points still recorded below. Symmetric on un-mark:
+      // the same resolution finds no target, so there's nothing to refund either.
+      deductionSkipped = true;
+    } else {
+      remainingAfter = Math.max(0, student.sessions_remaining + d);
+      // per-subject remaining so the near-limit notification is per-course, not aggregate
+      if (adj && becameP) { subjectRemaining = adj.remaining; subjectLabel = adj.label; }
     }
     // compute the new balance here (0-floored) so we can log the ACTUAL points change to the
     // ledger — both on earn (present) and refund (un-mark). Otherwise the refund adjusted the
@@ -119,8 +143,8 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
     const nominal = becameP ? POINTS_PER_ATTEND : -POINTS_PER_ATTEND;
     const newPoints = Math.max(0, (student.points || 0) + nominal);
     const appliedDelta = newPoints - (student.points || 0);
-    if (pkgJson != null) run('UPDATE students SET sessions_remaining = ?, points = ?, packages_json = ? WHERE id = ? AND school_id = ?',
-      remainingAfter, newPoints, pkgJson, student.id, req.schoolId);
+    if (adj && adj.json != null) run('UPDATE students SET sessions_remaining = ?, points = ?, packages_json = ? WHERE id = ? AND school_id = ?',
+      remainingAfter, newPoints, adj.json, student.id, req.schoolId);
     else run('UPDATE students SET sessions_remaining = ?, points = ? WHERE id = ? AND school_id = ?',
       remainingAfter, newPoints, student.id, req.schoolId);
     if (appliedDelta !== 0) run('INSERT INTO points_ledger (school_id, student_id, delta, reason) VALUES (?,?,?,?)',
@@ -152,7 +176,7 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
     if (tId) maybeNotifyTeacher(req.schoolId, tId, 't_absent',
       `🔔 นักเรียนในคาบ${word}\nวันที่ ${date} น้อง${student.nickname || student.name} ${word}ค่ะ`);
   }
-  if (becameP) {
+  if (becameP && !deductionSkipped) {
     const sch = get('SELECT near_limit_threshold FROM schools WHERE id = ?', req.schoolId);
     const thr = (sch && sch.near_limit_threshold) || 2;
     // for multi-subject students: check per-subject remaining (not aggregate)
@@ -168,6 +192,9 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   res.status(201).json({
     attendance: recId ? get('SELECT * FROM attendance WHERE id = ?', recId) : null,
     student: updated,
+    // true when the mark was recorded but NO session was deducted, because the class
+    // couldn't be attributed to any of a multi-subject student's courses
+    ...(deductionSkipped ? { deduction_skipped: true } : {}),
   });
 }));
 
