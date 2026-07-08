@@ -47,7 +47,10 @@ export async function emailSchoolAdmins(schoolId, tpl) {
     "SELECT DISTINCT email FROM users WHERE school_id = ? AND role IN ('owner','admin') AND email IS NOT NULL AND email != ''",
     schoolId);
   for (const a of admins) {
-    try { await sendEmail({ to: a.email, subject: tpl.subject, html: tpl.html }); } catch { /* swallow */ }
+    // log failures (don't rethrow): a Resend problem must stay visible in the logs —
+    // a silent swallow here hid "domain not verified" 403s for weeks
+    try { await sendEmail({ to: a.email, subject: tpl.subject, html: tpl.html }); }
+    catch (e) { console.warn('[email] admin alert failed →', a.email, '—', e && e.message); }
   }
 }
 
