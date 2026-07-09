@@ -525,6 +525,10 @@ export function initSchema() {
   // marks an invoice the scheduler issued automatically (vs an admin-created one) — used
   // both for the UI badge and to stop the daily job re-issuing while one is still open.
   addCol('ALTER TABLE invoices ADD COLUMN auto_billed INTEGER NOT NULL DEFAULT 0');
+  // minimum notice (minutes) a parent must give to self-cancel a booked session via the
+  // public link — protects the teacher from a last-minute no-show they can't plan around.
+  // Only gates /api/public/book/cancel; admin/staff cancellation is never restricted by this.
+  addCol('ALTER TABLE schools ADD COLUMN booking_cancel_cutoff_min INTEGER NOT NULL DEFAULT 180');
   // backfill existing leads: the sign-up lead shares the owner's email → resolve its school
   try {
     run(`UPDATE leads SET school_id = (

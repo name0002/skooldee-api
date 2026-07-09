@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { wrap, bad, hhmm } from '../util.js';
+import { wrap, bad, hhmm, minutesUntilBkk } from '../util.js';
 import { tplNewEnrollment, tplAdminAlert, emailSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent } from '../line-push.js';
 
@@ -740,13 +740,18 @@ r.post('/book/cancel', wrap((req, res) => {
   const b = req.body || {};
   const bookingId = parseInt(b.booking_id) || 0;
   if (!bookingId) throw bad('booking_id required');
-  const bk = get('SELECT * FROM bookings WHERE id = ?', bookingId);
+  const bk = get(
+    `SELECT bk.*, bs.date, bs.start_min, bs.end_min, bs.teacher_id, bs.kind, bs.title, bs.category
+       FROM bookings bk JOIN bookable_sessions bs ON bs.id = bk.session_id
+      WHERE bk.id = ?`, bookingId);
   if (!bk) throw bad('not found', 404);
 
   // authorize: existing student via their token, or prospect via matching phone
+  let studentName = null;
   if (b.token && String(b.token).length >= 8) {
-    const student = get('SELECT id FROM students WHERE parent_token = ?', b.token);
+    const student = get('SELECT id, name, nickname FROM students WHERE parent_token = ?', b.token);
     if (!student || bk.student_id !== student.id) throw bad('not found', 404);
+    studentName = student.nickname || student.name;
   } else if (b.phone) {
     if (!bk.booker_phone || bk.booker_phone !== String(b.phone).trim()) throw bad('not found', 404);
   } else {
@@ -754,9 +759,30 @@ r.post('/book/cancel', wrap((req, res) => {
   }
   if (bk.status === 'cancelled') return res.json({ ok: true });
 
+  // enforce the school's minimum-notice window — only for a FUTURE class (one already
+  // past is moot bookkeeping, not a teacher-planning problem) and never for staff/admin
+  // (that's the separate PATCH /api/schedule/bookings/:id route, unaffected by this).
+  const school = get('SELECT booking_cancel_cutoff_min FROM schools WHERE id = ?', bk.school_id);
+  const cutoff = (school && school.booking_cancel_cutoff_min) || 0;
+  const minsLeft = minutesUntilBkk(bk.date, bk.start_min);
+  if (cutoff > 0 && minsLeft >= 0 && minsLeft < cutoff) {
+    const hrs = cutoff / 60;
+    const noticeTxt = Number.isInteger(hrs) ? `${hrs} ชั่วโมง` : `${cutoff} นาที`;
+    throw bad(`ยกเลิกไม่ได้ค่ะ ต้องแจ้งล่วงหน้าอย่างน้อย ${noticeTxt}ก่อนถึงเวลาเรียน`, 400);
+  }
+
   run("UPDATE bookings SET status = 'cancelled' WHERE id = ?", bk.id);
   // a makeup booking also removes itself from the live schedule
   if (bk.exception_id) run('DELETE FROM schedule_exceptions WHERE id = ? AND school_id = ?', bk.exception_id, bk.school_id);
+
+  // let the assigned teacher know their class just lost a booking — mirrors the
+  // "new booking" notice sent in POST /book, so a cancellation isn't a silent gap
+  if (bk.teacher_id) {
+    const who = studentName || bk.booker_name || 'นักเรียน';
+    maybeNotifyTeacher(bk.school_id, bk.teacher_id, 't_change',
+      `❌ มีการยกเลิกการจอง${KIND_LABEL[bk.kind] || bk.kind}\nวันที่ ${bk.date} เวลา ${hhmm(bk.start_min)}–${hhmm(bk.end_min)} น.\nนักเรียน: ${who}`);
+  }
+
   res.json({ ok: true });
 }));
 

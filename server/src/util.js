@@ -42,6 +42,15 @@ export const hhmm = (min) =>
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
+// Minutes from now until a class start time, treating (dateISO, startMin) as Asia/Bangkok
+// wall-clock (Thailand has no DST, so a fixed UTC+7 offset is always correct). Negative
+// means the class start has already passed.
+export function minutesUntilBkk(dateISO, startMin) {
+  const [y, m, d] = dateISO.split('-').map(Number);
+  const classUTCms = Date.UTC(y, m - 1, d) + (startMin || 0) * 60000 - 7 * 3600000;
+  return Math.round((classUTCms - Date.now()) / 60000);
+}
+
 // add N days to a YYYY-MM-DD date (or today if omitted) → YYYY-MM-DD. Used to turn a
 // package's validity window (valid_days) into a concrete enrollment expiry date.
 export function addDaysISO(days, from) {
