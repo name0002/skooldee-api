@@ -221,8 +221,12 @@ r.post('/sessions', canManage, canBook, wrap((req, res) => {
   res.status(201).json(withCounts(get('SELECT * FROM bookable_sessions WHERE id = ?', Number(result.lastInsertRowid))));
 }));
 
-// PATCH /api/schedule/sessions/:id — edit a session (incl. open/close/cancel via status)
-r.patch('/sessions/:id', canManage, wrap((req, res) => {
+// PATCH /api/schedule/sessions/:id — edit a session (incl. open/close/cancel via status).
+// Gated the same as POST /sessions — otherwise a school that downgraded/lost the booking
+// feature could keep a session alive indefinitely (reopen it, push its date forward, raise
+// capacity) without ever touching the gated create route again. Winding down leftover
+// sessions still works via DELETE, which stays ungated.
+r.patch('/sessions/:id', canManage, canBook, wrap((req, res) => {
   const s = get('SELECT * FROM bookable_sessions WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!s) throw bad('session not found', 404);
   const b = req.body || {};

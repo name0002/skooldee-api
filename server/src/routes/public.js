@@ -3,6 +3,7 @@ import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm, minutesUntilBkk } from '../util.js';
 import { tplNewEnrollment, tplAdminAlert, emailSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent } from '../line-push.js';
+import { planAllows } from '../plans.js';
 
 const r = Router();
 
@@ -414,19 +415,35 @@ const seatsTaken = (sessionId) =>
   get(`SELECT COUNT(*) AS n FROM bookings WHERE session_id = ? AND status IN ('booked','attended')`, sessionId).n;
 
 // Resolve who is asking from token/slug → { school, student? } or throw 404.
+// `school` carries plan/plan_expires so callers can gate on the 'booking' feature —
+// this is the self-service booking page's PUBLIC entry point, so it can't rely on the
+// requireFeature middleware (that needs an authenticated req.schoolId from a staff login).
 function resolveBooker(token, slug) {
   if (token && token.length >= 8) {
     const student = get('SELECT * FROM students WHERE parent_token = ?', token);
     if (!student) throw bad('not found', 404);
-    const school = get('SELECT id, name, slug, logo_image, contact_phone FROM schools WHERE id = ?', student.school_id);
+    const school = get('SELECT id, name, slug, logo_image, contact_phone, plan, plan_expires FROM schools WHERE id = ?', student.school_id);
     return { school, student };
   }
   if (slug) {
-    const school = get('SELECT id, name, slug, logo_image, contact_phone FROM schools WHERE LOWER(slug) = ?', String(slug).toLowerCase().trim());
+    const school = get('SELECT id, name, slug, logo_image, contact_phone, plan, plan_expires FROM schools WHERE LOWER(slug) = ?', String(slug).toLowerCase().trim());
     if (!school) throw bad('not found', 404);
     return { school, student: null };
   }
   throw bad('missing token or slug', 400);
+}
+
+// Booking is an ACADEMY+ feature (see plans.js) — mirrors the exact message + status the
+// admin-side session-create route uses (schedule.js `canBook`), so a school that loses
+// the feature (downgrade/expiry) can't keep browsing/creating/requesting through the
+// public link even though it bypasses the authenticated requireFeature middleware.
+// Managing something ALREADY booked (viewing "my bookings", cancelling, withdrawing a
+// pending makeup request) is deliberately NOT gated here — a parent should never be
+// trapped in a commitment just because the school's plan lapsed after the fact.
+function assertBookingAllowed(school) {
+  if (!planAllows(school, 'booking')) {
+    throw bad('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน', 402);
+  }
 }
 
 function publicSession(s) {
@@ -474,6 +491,7 @@ function catLabeller(school) {
 // propose a make-up day.
 r.get('/book', wrap((req, res) => {
   const { school, student } = resolveBooker(req.query.token, req.query.slug);
+  assertBookingAllowed(school);
   const visible = student ? ['existing', 'both'] : ['public', 'both'];
   const rows = all(
     `SELECT bs.*, t.name AS teacher_name FROM bookable_sessions bs
@@ -550,6 +568,7 @@ r.post('/book/makeup-request', wrap((req, res) => {
   if (token.length < 8) throw bad('not found', 404);
   const student = get('SELECT * FROM students WHERE parent_token = ?', token);
   if (!student) throw bad('not found', 404);
+  assertBookingAllowed(get('SELECT plan, plan_expires FROM schools WHERE id = ?', student.school_id) || {});
 
   const date = String(b.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('กรุณาเลือกวันที่');
@@ -618,6 +637,7 @@ r.post('/book', wrap((req, res) => {
   const sessionId = parseInt(b.session_id) || 0;
   if (!sessionId) throw bad('session_id required');
   const { school, student } = resolveBooker(b.token, b.slug);
+  assertBookingAllowed(school);
 
   const s = get('SELECT * FROM bookable_sessions WHERE id = ? AND school_id = ?', sessionId, school.id);
   if (!s) throw bad('ไม่พบคลาสนี้', 404);

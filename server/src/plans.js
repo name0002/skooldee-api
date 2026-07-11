@@ -2,10 +2,17 @@
 // Plan key is stored in schools.plan. Trial gives FULL access so the school can
 // experience every feature; it's gated by plan_expires (time), not by features.
 // Feature flags per plan. `students` is the ACTIVE-student cap (see assertStudentCap).
-// Enforcement status (2026-06):
-//   ENFORCED  → line (line-push.js/notify.js/richmenu.js), students cap (students.js)
-//   DEFINED but not yet wired → homework, points, booking, autobill, reports, branches
-//   (wire these in their routes before relying on them for differentiation)
+// Enforcement status (2026-07-11):
+//   ENFORCED → line (line-push.js/notify.js/richmenu.js), students cap (students.js),
+//              homework (homework.js POST), points (points.js POST + referrals.js),
+//              autobill (students.js turning billing_enabled on + scheduler.js runAutoBilling),
+//              reports (dashboard.js /analytics), booking (schedule.js sessions POST/PATCH
+//              + public.js's public booking-page routes — the public routes can't use the
+//              requireFeature middleware since they have no authenticated req.schoolId)
+//   NOT WIRED → branches (no multi-branch feature exists yet to gate)
+//   Automatic point awards from marking attendance present are intentionally NOT gated —
+//   only the manual/staff-driven surfaces (give points, referral rewards, leaderboard use)
+//   are the ACADEMY+ differentiator.
 export const PLANS = {
   // 14-day free trial — everything unlocked
   trial:      { label: 'ทดลองใช้',  students: Infinity, line: true,  homework: true,  points: true,  booking: true,  autobill: true,  reports: true,  branches: 1 },
