@@ -42,6 +42,20 @@ export const hhmm = (min) =>
 
 export const today = () => new Date().toISOString().slice(0, 10);
 
+// "Today" as YYYY-MM-DD in Asia/Bangkok (fixed UTC+7, no DST — always correct). Use this
+// instead of today()/new Date() for anything a Thai business owner reads as "today" or
+// "this month": payment timestamps and revenue-report bucketing. today() (UTC) rolls over
+// 7 hours early — a payment marked paid at 01:00 Bangkok time (still 18:00 UTC the day
+// before) was landing in the WRONG month's revenue total.
+export const todayBkk = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
+
+// { y, m } (m = 1-indexed) of todayBkk() — the anchor for "current month" in revenue
+// charts/KPIs, so the most recent bucket lines up with the month a Thai owner is actually in.
+export function bkkYearMonth() {
+  const [y, m] = todayBkk().split('-').map(Number);
+  return { y, m };
+}
+
 // Minutes from now until a class start time, treating (dateISO, startMin) as Asia/Bangkok
 // wall-clock (Thailand has no DST, so a fixed UTC+7 offset is always correct). Negative
 // means the class start has already passed.

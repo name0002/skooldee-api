@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import { all, get, run } from '../db.js';
-import { wrap } from '../util.js';
+import { wrap, bkkYearMonth } from '../util.js';
 import { isPlatformAdmin } from '../auth.js';
 import { effectivePlan } from '../plans.js';
 
@@ -26,7 +26,9 @@ r.get('/schools', requirePlatformAdmin, wrap((_req, res) => {
   `);
 
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+  // Bangkok-anchored month start — matches how paid_at is stamped (todayBkk()) elsewhere
+  const { y: bkkY, m: bkkM } = bkkYearMonth();
+  const monthStart = new Date(Date.UTC(bkkY, bkkM - 1, 1)).toISOString();
 
   const result = schools.map(s => {
     const student_count = (get(

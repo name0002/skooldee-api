@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { wrap, required, bad, today, addDaysISO } from '../util.js';
+import { wrap, required, bad, todayBkk, bkkYearMonth, addDaysISO } from '../util.js';
 import { maybeNotify, pushToParent } from '../line-push.js';
 
 const r = Router();
@@ -101,7 +101,7 @@ r.post('/invoices', wrap((req, res) => {
   const invId = Number(result.lastInsertRowid);
   if ((b.status || 'unpaid') === 'paid') {
     // created already-paid → stamp paid_at and apply the renewal top-up now
-    run("UPDATE invoices SET paid_at = ? WHERE id = ? AND school_id = ?", today(), invId, req.schoolId);
+    run("UPDATE invoices SET paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), invId, req.schoolId);
     if (b.package_id) {
       const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', b.package_id, req.schoolId);
       if (pkg) {
@@ -161,7 +161,7 @@ r.post('/invoices/:id/approve-slip', wrap((req, res) => {
   const inv = get('SELECT * FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status !== 'pending_verification') throw bad('สถานะต้องเป็น pending_verification');
-  run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", today(), inv.id, req.schoolId);
+  run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), inv.id, req.schoolId);
   let renewedPkg = null;
   if (inv.package_id) {
     const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, req.schoolId);
@@ -212,7 +212,7 @@ r.post('/invoices/:id/pay', wrap((req, res) => {
   const inv = get('SELECT * FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status === 'paid') throw bad('already paid');
-  run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", today(), inv.id, req.schoolId);
+  run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), inv.id, req.schoolId);
 
   if (inv.package_id) {
     const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, req.schoolId);
@@ -232,13 +232,12 @@ r.get('/revenue', wrap((req, res) => {
   const months = Math.min(parseInt(req.query.months) || 7, 24);
   const thaiMon = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   const rows = [];
-  const now = new Date();
+  // anchor "current month" on Asia/Bangkok, not the server's UTC clock — paid_at is now
+  // stamped in Bangkok-local date (see todayBkk()), so the chart's month buckets must use
+  // the same clock or the current month reads ฿0 / the wrong bar for part of the day.
+  const { y, m } = bkkYearMonth();
   for (let i = months - 1; i >= 0; i--) {
-    // Use UTC consistently. paid_at, the dashboard KPI and /summary all group by the UTC
-    // year-month (today() is UTC). Building the month from a LOCAL-midnight date and then
-    // toISOString() shifted `ym` back a month in UTC+7 while `label` stayed local — so in
-    // Thailand every bar showed the wrong month and the current month read ฿0.
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
     const ym = d.toISOString().slice(0, 7); // YYYY-MM
     const rev = get(
       `SELECT COALESCE(SUM(amount),0) t FROM invoices WHERE school_id=? AND status='paid' AND substr(paid_at,1,7)=?`,
@@ -251,7 +250,7 @@ r.get('/revenue', wrap((req, res) => {
 // GET /api/finance/summary — monthly revenue + outstanding
 r.get('/summary', wrap((req, res) => {
   const sid = req.schoolId;
-  const month = (req.query.month || today().slice(0, 7)); // YYYY-MM
+  const month = (req.query.month || todayBkk().slice(0, 7)); // YYYY-MM, Bangkok-anchored
   const revenue = get(
     `SELECT COALESCE(SUM(amount),0) total, COUNT(*) count FROM invoices
       WHERE school_id = ? AND status = 'paid' AND substr(paid_at,1,7) = ?`, sid, month);

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get } from '../db.js';
-import { wrap, today, hhmm, nearLimitInfo } from '../util.js';
+import { wrap, todayBkk, bkkYearMonth, hhmm, nearLimitInfo } from '../util.js';
 import { ownStudentIds, pageAllows, requireFeature } from '../auth.js';
 
 const r = Router();
@@ -9,7 +9,7 @@ const r = Router();
 r.get('/', wrap((req, res) => {
   const sid = req.schoolId;
   const sch = get('SELECT near_limit_threshold FROM schools WHERE id = ?', sid);
-  const month = today().slice(0, 7);
+  const month = todayBkk().slice(0, 7); // Bangkok-anchored — matches how paid_at is stamped
   const dow = (new Date().getDay() + 6) % 7; // JS Sun=0 -> our Mon=0..Sun=6
 
   // teachers scoped to 'own' see only their students/classes; revenue is finance-only.
@@ -57,11 +57,13 @@ r.get('/', wrap((req, res) => {
 // ---- analytics: 12-month history + linear-regression forecast --------------
 
 // the last `n` month keys (YYYY-MM), oldest first, ending with the current month.
+// Anchored on Asia/Bangkok (see todayBkk()) so "current month" matches how paid_at is
+// stamped — otherwise the most recent bar could read ฿0 for part of the Bangkok day.
 function lastMonths(n) {
-  const now = new Date();
+  const { y, m } = bkkYearMonth();
   const out = [];
   for (let i = n - 1; i >= 0; i--) {
-    const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - i, 1));
+    const d = new Date(Date.UTC(y, m - 1 - i, 1));
     out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
   }
   return out;
