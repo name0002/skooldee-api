@@ -529,6 +529,10 @@ export function initSchema() {
   // public link — protects the teacher from a last-minute no-show they can't plan around.
   // Only gates /api/public/book/cancel; admin/staff cancellation is never restricted by this.
   addCol('ALTER TABLE schools ADD COLUMN booking_cancel_cutoff_min INTEGER NOT NULL DEFAULT 180');
+  // opt-in policy (default OFF — preserves existing behavior): when true, marking a student
+  // 'absent' (unexcused no-show) deducts a session exactly like 'present' does. 'leave'
+  // (informed in advance) NEVER deducts, regardless of this flag — see attendance.js.
+  addCol('ALTER TABLE schools ADD COLUMN no_show_deducts_session INTEGER NOT NULL DEFAULT 0');
   // backfill existing leads: the sign-up lead shares the owner's email → resolve its school
   try {
     run(`UPDATE leads SET school_id = (

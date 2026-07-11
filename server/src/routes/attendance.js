@@ -68,6 +68,14 @@ function packageIndexFor(arr, category) {
   return arr.length === 1 ? 0 : -1;
 }
 
+// Does this attendance status consume a session? 'present' always does. 'absent' (an
+// unexcused no-show) only does when the school opts into that policy — 'leave' (informed
+// in advance) NEVER does, regardless of the policy. A missing/cleared record (null/'clear')
+// never consumes.
+function consumesSession(status, noShowDeducts) {
+  return status === 'present' || (status === 'absent' && !!noShowDeducts);
+}
+
 // adjust a specific subject's remaining inside packages_json (+/- 1, clamped).
 // Returns:
 //   null                       → no structured packages (caller adjusts the aggregate only)
@@ -112,43 +120,64 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   const prevStatus = existing ? existing.status : null;
   const wasPresent = prevStatus === 'present';
   const nowPresent = b.status === 'present';
-  const becameP = nowPresent && !wasPresent;
+  const becameP = nowPresent && !wasPresent;   // present-only — drives POINTS (unchanged: no-show never earns/loses points)
   const leftP   = !nowPresent && wasPresent;
   const statusChanged = b.status !== prevStatus;
+
+  const sch = get('SELECT near_limit_threshold, no_show_deducts_session FROM schools WHERE id = ?', req.schoolId);
+  const noShowDeducts = !!(sch && sch.no_show_deducts_session);
+  const wasConsuming = consumesSession(prevStatus, noShowDeducts);
+  const nowConsuming = consumesSession(b.status, noShowDeducts);
+  const sessionBecame = nowConsuming && !wasConsuming; // drives the SESSION deduction — present
+  const sessionLeft   = !nowConsuming && wasConsuming; // always qualifies; absent only when the policy is on
 
   let remainingAfter = student.sessions_remaining;
   // captured here (outer scope) so the near-limit notification block further down can read
   // them — declaring these inside the if-block below threw "subjectRemaining is not defined"
-  // on every present mark (the notification runs in a separate `if (becameP)` block).
+  // on every present mark (the notification runs in a separate `if (sessionBecame)` block).
   let subjectRemaining = null;
   let subjectLabel = null;
   let deductionSkipped = false;
-  if (becameP || leftP) {
-    const d = becameP ? -1 : 1;
+  let pkgJsonToSave = null;
+  let newPoints = student.points || 0;
+  let appliedPointsDelta = 0;
+
+  if (sessionBecame || sessionLeft) {
+    const d = sessionBecame ? -1 : 1;
     const adj = adjustPackage(student, classCategory(b), d);
     if (adj && adj.skip) {
       // multi-subject student, class matches none of their courses → consume nothing
       // (neither a package nor the aggregate; deducting a sibling course corrupts a
-      // paid balance). Attendance + points still recorded below. Symmetric on un-mark:
-      // the same resolution finds no target, so there's nothing to refund either.
+      // paid balance). Attendance still recorded below. Symmetric on un-mark: the same
+      // resolution finds no target, so there's nothing to refund either.
       deductionSkipped = true;
     } else {
       remainingAfter = Math.max(0, student.sessions_remaining + d);
-      // per-subject remaining so the near-limit notification is per-course, not aggregate
-      if (adj && becameP) { subjectRemaining = adj.remaining; subjectLabel = adj.label; }
+      if (adj) {
+        pkgJsonToSave = adj.json;
+        // per-subject remaining so the near-limit notification is per-course, not aggregate
+        if (sessionBecame) { subjectRemaining = adj.remaining; subjectLabel = adj.label; }
+      }
     }
+  }
+  if (becameP || leftP) {
     // compute the new balance here (0-floored) so we can log the ACTUAL points change to the
     // ledger — both on earn (present) and refund (un-mark). Otherwise the refund adjusted the
     // balance without a ledger row and SUM(ledger) drifted away from students.points.
     const nominal = becameP ? POINTS_PER_ATTEND : -POINTS_PER_ATTEND;
-    const newPoints = Math.max(0, (student.points || 0) + nominal);
-    const appliedDelta = newPoints - (student.points || 0);
-    if (adj && adj.json != null) run('UPDATE students SET sessions_remaining = ?, points = ?, packages_json = ? WHERE id = ? AND school_id = ?',
-      remainingAfter, newPoints, adj.json, student.id, req.schoolId);
+    newPoints = Math.max(0, (student.points || 0) + nominal);
+    appliedPointsDelta = newPoints - (student.points || 0);
+  }
+  // one write for both concerns — they don't always fire together (e.g. present→absent
+  // under the no-show policy revokes points but leaves the session deducted, since the
+  // class was still "used"; a bare no-show deducts a session but never touches points)
+  if (sessionBecame || sessionLeft || becameP || leftP) {
+    if (pkgJsonToSave != null) run('UPDATE students SET sessions_remaining = ?, points = ?, packages_json = ? WHERE id = ? AND school_id = ?',
+      remainingAfter, newPoints, pkgJsonToSave, student.id, req.schoolId);
     else run('UPDATE students SET sessions_remaining = ?, points = ? WHERE id = ? AND school_id = ?',
       remainingAfter, newPoints, student.id, req.schoolId);
-    if (appliedDelta !== 0) run('INSERT INTO points_ledger (school_id, student_id, delta, reason) VALUES (?,?,?,?)',
-      req.schoolId, student.id, appliedDelta, becameP ? 'เช็คชื่อเข้าเรียน' : 'ยกเลิกเช็คชื่อ');
+    if (appliedPointsDelta !== 0) run('INSERT INTO points_ledger (school_id, student_id, delta, reason) VALUES (?,?,?,?)',
+      req.schoolId, student.id, appliedPointsDelta, becameP ? 'เช็คชื่อเข้าเรียน' : 'ยกเลิกเช็คชื่อ');
   }
 
   // upsert the single row: update in place, insert if new, delete on clear
@@ -169,15 +198,18 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   // notify only when the status actually CHANGED to absent/leave (no duplicate LINE spam)
   if ((b.status === 'absent' || b.status === 'leave') && statusChanged) {
     const word = b.status === 'absent' ? 'ขาดเรียน' : 'ลาเรียน';
+    // transparency: tell the parent WHY their balance just dropped, so a no-show deduction
+    // never arrives as a surprise on the next invoice/portal visit
+    const deductNote = (b.status === 'absent' && sessionBecame && !deductionSkipped)
+      ? '\n(หักคาบเรียน 1 ครั้ง ตามนโยบายของโรงเรียนค่ะ)' : '';
     maybeNotify(req.schoolId, student.id, 'absent',
-      `🔔 แจ้งการเข้าเรียน\nวันที่ ${date} น้อง${student.nickname || student.name} ${word}ค่ะ`);
+      `🔔 แจ้งการเข้าเรียน\nวันที่ ${date} น้อง${student.nickname || student.name} ${word}ค่ะ${deductNote}`);
     // also let the teaching teacher know a student in their class is out
     const tId = classTeacherId(b);
     if (tId) maybeNotifyTeacher(req.schoolId, tId, 't_absent',
       `🔔 นักเรียนในคาบ${word}\nวันที่ ${date} น้อง${student.nickname || student.name} ${word}ค่ะ`);
   }
-  if (becameP && !deductionSkipped) {
-    const sch = get('SELECT near_limit_threshold FROM schools WHERE id = ?', req.schoolId);
+  if (sessionBecame && !deductionSkipped) {
     const thr = (sch && sch.near_limit_threshold) || 2;
     // for multi-subject students: check per-subject remaining (not aggregate)
     const checkRemaining = subjectRemaining !== null ? subjectRemaining : remainingAfter;

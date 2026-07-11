@@ -349,6 +349,7 @@ function SchoolSettingsSection({ showToast }){
       name: s.name || '',
       category: s.category || '',
       near_limit_threshold: s.near_limit_threshold ?? DATA.NEAR_LIMIT ?? 2,
+      no_show_deducts_session: !!s.no_show_deducts_session,
       name_display: ['nick','both'].includes(s.name_display) ? s.name_display : 'full',
       hours_start: _m2t(s.hours_start!=null ? s.hours_start : 600),
       hours_end:   _m2t(s.hours_end!=null   ? s.hours_end   : 1170),
@@ -384,6 +385,7 @@ function SchoolSettingsSection({ showToast }){
           name: f.name.trim(),
           category: f.category || null,
           near_limit_threshold: Number(f.near_limit_threshold),
+          no_show_deducts_session: !!f.no_show_deducts_session,
           name_display: f.name_display,
           hours_start: hs, hours_end: he,
         });
@@ -446,6 +448,20 @@ function SchoolSettingsSection({ showToast }){
           </div>
           <div style={{ fontSize:12.5, color:'var(--text-3)' }}>ค่าที่อนุญาต: 1–10</div>
         </div>
+      </SettingsCard>
+
+      <SettingsCard title="นโยบายขาดเรียน (No-show)" sub="กำหนดว่าการ 'ขาดเรียน' โดยไม่แจ้งล่วงหน้าจะหักคาบเรียนหรือไม่">
+        <label style={{ display:'flex', alignItems:'center', gap:12, cursor:'pointer' }}>
+          <input type="checkbox" checked={!!f.no_show_deducts_session}
+            onChange={e=>set('no_show_deducts_session', e.target.checked)}
+            style={{ width:20, height:20, accentColor:'var(--primary)' }}/>
+          <div>
+            <div style={{ fontWeight:600, fontSize:14 }}>หักคาบเรียนเมื่อขาดเรียนโดยไม่แจ้ง</div>
+            <div style={{ fontSize:12.5, color:'var(--text-3)' }}>{f.no_show_deducts_session
+              ? 'เปิด — เช็คชื่อ "ขาดเรียน" จะหักคาบเหมือน "มาเรียน" (ไม่ได้แต้มสะสม) ส่วน "ลาล่วงหน้า" ไม่หักคาบเสมอ'
+              : 'ปิด (ค่าเริ่มต้น) — เช็คชื่อ "ขาดเรียน" หรือ "ลา" จะไม่หักคาบทั้งคู่'}</div>
+          </div>
+        </label>
       </SettingsCard>
 
       <SettingsCard title="เวลาทำการ" sub="ช่วงเวลาที่แสดงในตารางเรียนและตัวเลือกเวลาจองคาบ">

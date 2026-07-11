@@ -31,10 +31,10 @@ const parseGoals = (json) => {
 
 // GET /api/schools — current school profile
 r.get('/', wrap((req, res) => {
-  const school = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, line_oa_basic_id, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, created_at FROM schools WHERE id = ?', req.schoolId);
+  const school = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, line_oa_basic_id, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session, created_at FROM schools WHERE id = ?', req.schoolId);
   if (!school) throw bad('school not found', 404);
   // never expose raw LINE credentials — only whether they are configured
-  const { line_token, line_secret, notify_prefs, rooms_json, show_assessments_to_parents, show_course_no_to_parents, slip_enabled, goals_json, ...safe } = school;
+  const { line_token, line_secret, notify_prefs, rooms_json, show_assessments_to_parents, show_course_no_to_parents, slip_enabled, goals_json, no_show_deducts_session, ...safe } = school;
   let prefs = {};
   try { prefs = notify_prefs ? JSON.parse(notify_prefs) : {}; } catch { prefs = {}; }
 
@@ -47,7 +47,7 @@ r.get('/', wrap((req, res) => {
     days_remaining = Math.ceil(diff / (1000 * 60 * 60 * 24));
   }
 
-  res.json({ ...safe, rooms: parseRooms(rooms_json), line_configured: !!line_token, line_secret_configured: !!line_secret, notify_prefs: prefs, show_assessments_to_parents: !!show_assessments_to_parents, show_course_no_to_parents: !!show_course_no_to_parents, course_expiry_enabled: !!school.course_expiry_enabled, slip_enabled: !!slip_enabled, goals: parseGoals(goals_json), days_remaining, ...entitlements(school) });
+  res.json({ ...safe, rooms: parseRooms(rooms_json), line_configured: !!line_token, line_secret_configured: !!line_secret, notify_prefs: prefs, show_assessments_to_parents: !!show_assessments_to_parents, show_course_no_to_parents: !!show_course_no_to_parents, course_expiry_enabled: !!school.course_expiry_enabled, slip_enabled: !!slip_enabled, no_show_deducts_session: !!no_show_deducts_session, goals: parseGoals(goals_json), days_remaining, ...entitlements(school) });
 }));
 
 // PATCH /api/schools — update school profile (owner/admin only)
@@ -171,6 +171,9 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
     const n = Math.max(0, Math.min(2880, parseInt(req.body.booking_cancel_cutoff_min) || 0)); // cap at 48h
     sets.push('booking_cancel_cutoff_min = ?'); vals.push(n);
   }
+  if (req.body.no_show_deducts_session !== undefined) {
+    sets.push('no_show_deducts_session = ?'); vals.push(req.body.no_show_deducts_session ? 1 : 0);
+  }
   if (req.body.goals !== undefined) {
     // merge onto existing goals so a partial patch (e.g. just revenue) keeps the rest
     const cur = parseGoals((get('SELECT goals_json FROM schools WHERE id = ?', req.schoolId) || {}).goals_json);
@@ -180,11 +183,11 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
   }
   if (!sets.length) throw bad('no fields to update');
   run(`UPDATE schools SET ${sets.join(', ')} WHERE id = ?`, ...vals, req.schoolId);
-  const s = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min FROM schools WHERE id = ?', req.schoolId);
-  const { line_token: lt, line_secret: ls, notify_prefs: np, rooms_json: rj, show_assessments_to_parents: sap, show_course_no_to_parents: scp, slip_enabled: se, goals_json: gj, ...safe } = s;
+  const s = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session FROM schools WHERE id = ?', req.schoolId);
+  const { line_token: lt, line_secret: ls, notify_prefs: np, rooms_json: rj, show_assessments_to_parents: sap, show_course_no_to_parents: scp, slip_enabled: se, goals_json: gj, no_show_deducts_session: nsd, ...safe } = s;
   let prefs = {};
   try { prefs = np ? JSON.parse(np) : {}; } catch { prefs = {}; }
-  res.json({ ...safe, rooms: parseRooms(rj), line_configured: !!lt, line_secret_configured: !!ls, notify_prefs: prefs, show_assessments_to_parents: !!sap, show_course_no_to_parents: !!scp, course_expiry_enabled: !!s.course_expiry_enabled, slip_enabled: !!se, goals: parseGoals(gj), ...entitlements(s) });
+  res.json({ ...safe, rooms: parseRooms(rj), line_configured: !!lt, line_secret_configured: !!ls, notify_prefs: prefs, show_assessments_to_parents: !!sap, show_course_no_to_parents: !!scp, course_expiry_enabled: !!s.course_expiry_enabled, slip_enabled: !!se, no_show_deducts_session: !!nsd, goals: parseGoals(gj), ...entitlements(s) });
 }));
 
 // POST /api/schools/rooms/rename — rename a classroom EVERYWHERE: all slots, category
