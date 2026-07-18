@@ -19,14 +19,16 @@ r.get('/', wrap((req, res) => {
   const sid = req.schoolId;
   // teachers scoped to 'own' only see their own students' attendance
   const ownSet = req.scopeOwn ? new Set(ownStudentIds(sid, req.teacherId)) : null;
-  // Per-student attendance history (last 30 records)
+  // Per-student attendance history. 366 rows ≈ several years of weekly lessons —
+  // enough for the calendar/summary in the student drawer to cover the full course
+  // history, not just the most recent month.
   if (req.query.student_id) {
     if (ownSet && !ownSet.has(Number(req.query.student_id))) throw bad('student not found', 404);
     const rows = all(
       `SELECT a.*, s.name AS student_name FROM attendance a
          JOIN students s ON s.id = a.student_id
         WHERE a.school_id = ? AND a.student_id = ?
-        ORDER BY a.date DESC, a.created_at DESC LIMIT 30`, sid, req.query.student_id);
+        ORDER BY a.date DESC, a.created_at DESC LIMIT 366`, sid, req.query.student_id);
     return res.json({ student_id: req.query.student_id, records: rows });
   }
   // By date (default today)
