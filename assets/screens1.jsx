@@ -6,18 +6,35 @@
 function ClassConfirmCard(){
   const [when, setWhen] = React.useState('tomorrow');   // today | tomorrow
   const [rows, setRows] = React.useState(null);          // null = loading
-  const dateFor = (off)=>{ const d=new Date(); d.setDate(d.getDate()+off); return d.toISOString().slice(0,10); };
+  // Date must match the server, which stamps confirmations with the Asia/Bangkok date
+  // (scheduler.bkkNow). Plain toISOString() is UTC, so before 07:00 Bangkok it rolls back
+  // a day → we'd query the wrong date and every student looks "รอตอบ". Compute the BKK
+  // calendar date here too, then apply the day offset.
+  const dateFor = (off)=>{
+    const p = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date());
+    const g = (t)=> Number(p.find(x=>x.type===t).value);
+    const d = new Date(Date.UTC(g('year'), g('month')-1, g('day')));
+    d.setUTCDate(d.getUTCDate()+off);
+    return d.toISOString().slice(0,10);
+  };
   React.useEffect(()=>{
     let alive=true; setRows(null);
     const date = dateFor(when==='today'?0:1);
-    window.API.classConfirmations(date)
+    const load = ()=> window.API.classConfirmations(date)
       .then(r=>{ if(alive) setRows(Array.isArray(r)?r:[]); })
       .catch(()=>{ if(alive) setRows([]); });
-    return ()=>{ alive=false; };
+    load();
+    // parents reply in LINE while this stays open → keep it fresh without a manual reload:
+    // poll every 30s, and refetch immediately whenever the tab/window regains focus.
+    const iv = setInterval(load, 30000);
+    const onFocus = ()=>{ if(document.visibilityState==='visible') load(); };
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('focus', onFocus);
+    return ()=>{ alive=false; clearInterval(iv); document.removeEventListener('visibilitychange', onFocus); window.removeEventListener('focus', onFocus); };
   }, [when]);
   const list = rows||[];
   const n = (st)=> list.filter(x=>x.status===st).length;
-  const STT = { confirmed:{c:'var(--ok)',t:'มาเรียน'}, cancelled:{c:'var(--danger)',t:'ลา'}, pending:{c:'var(--text-3)',t:'รอตอบ'} };
+  const STT = { confirmed:{c:'var(--ok)',t:t('มาเรียน')}, cancelled:{c:'var(--danger)',t:t('ลา')}, pending:{c:'var(--text-3)',t:t('รอตอบ')} };
   const tab = (key,label)=>(
     <button onClick={()=>setWhen(key)} style={{ flex:1, padding:'6px 0', fontSize:12.5, fontWeight:600, borderRadius:8,
       border:'none', cursor:'pointer', background: when===key?'var(--primary)':'var(--surface-2)', color: when===key?'#fff':'var(--text-2)' }}>{label}</button>
@@ -29,16 +46,16 @@ function ClassConfirmCard(){
   );
   return (
     <div className="card card-pad">
-      <SectionHead title="ยืนยันคลาส · LINE"/>
-      <div style={{ display:'flex', gap:6, marginBottom:12 }}>{tab('today','วันนี้')}{tab('tomorrow','พรุ่งนี้')}</div>
+      <SectionHead title={t("ยืนยันคลาส · LINE")}/>
+      <div style={{ display:'flex', gap:6, marginBottom:12 }}>{tab('today',t('วันนี้'))}{tab('tomorrow',t('พรุ่งนี้'))}</div>
       {rows===null
-        ? <div style={{ textAlign:'center', padding:'14px', color:'var(--text-3)', fontSize:13 }}>กำลังโหลด…</div>
+        ? <div style={{ textAlign:'center', padding:'14px', color:'var(--text-3)', fontSize:13 }}>{t('กำลังโหลด…')}</div>
         : list.length===0
         ? <div style={{ textAlign:'center', padding:'18px 8px', color:'var(--text-3)', fontSize:13 }}>
-            <div style={{ fontSize:22, marginBottom:4 }}>📅</div>{when==='today'?'วันนี้':'พรุ่งนี้'}ไม่มีคาบเรียน</div>
+            <div style={{ fontSize:22, marginBottom:4 }}>📅</div>{when==='today'?t('วันนี้ไม่มีคาบเรียน'):t('พรุ่งนี้ไม่มีคาบเรียน')}</div>
         : <>
             <div style={{ display:'flex', gap:8, marginBottom:10 }}>
-              {chip(n('confirmed'),'มา','var(--ok)')}{chip(n('cancelled'),'ลา','var(--danger)')}{chip(n('pending'),'รอตอบ','var(--text-2)')}
+              {chip(n('confirmed'),t('มา'),'var(--ok)')}{chip(n('cancelled'),t('ลา'),'var(--danger)')}{chip(n('pending'),t('รอตอบ'),'var(--text-2)')}
             </div>
             <div style={{ display:'flex', flexDirection:'column', gap:2, maxHeight:230, overflowY:'auto' }}>
               {list.map(x=>{ const st=STT[x.status]||STT.pending; return (
@@ -46,7 +63,7 @@ function ClassConfirmCard(){
                   <Avatar name={x.name} size={30}/>
                   <div style={{ flex:1, minWidth:0, fontSize:13.5, fontWeight:600, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{x.nickname||x.name}</div>
                   <span style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:12, color:st.c, fontWeight:600 }}>
-                    <span className="dotmark" style={{ background:st.c, width:8, height:8 }}></span>{st.t}
+                    <span className="dotmark" style={{ background:st.c, width:8, height:8 }}></span>{t(st.t)}
                   </span>
                 </div>
               );})}
@@ -77,7 +94,7 @@ function Dashboard({ go }){
   const followUp = DATA.STUDENTS.filter(s=> s.balance>0 || DATA.isNearEnding(s));
   const nearList = DATA.STUDENTS.filter(DATA.isNearEnding);
   const _h = new Date().getHours();
-  const greeting = _h<12 ? 'สวัสดีตอนเช้า' : _h<17 ? 'สวัสดีตอนบ่าย' : _h<21 ? 'สวัสดีตอนเย็น' : 'สวัสดี';
+  const greeting = _h<12 ? t('สวัสดีตอนเช้า') : _h<17 ? t('สวัสดีตอนบ่าย') : _h<21 ? t('สวัสดีตอนเย็น') : t('สวัสดี');
   const canFinance = ['owner','admin','finance'].includes((DATA._userRaw&&DATA._userRaw.role)||'owner');
 
   // first-run setup checklist — guides new owners through initial setup, in order
@@ -86,6 +103,7 @@ function Dashboard({ go }){
     { key:'packages', done: !!(DATA.PACKAGES&&DATA.PACKAGES.length),    icon:'wallet',   page:'finance',  label:'ตั้งแพ็กเกจคอร์ส', hint:'กำหนดจำนวนคาบและราคา' },
     { key:'students', done: DATA.STUDENTS.length>0,                     icon:'users',    page:'students', label:'เพิ่มนักเรียน',     hint:'ข้อมูลนักเรียนและผู้ปกครอง' },
     { key:'schedule', done: DATA.SCHEDULE.length>0,                     icon:'calendar', page:'schedule', label:'สร้างตารางเรียน',   hint:'จองคาบเรียนประจำสัปดาห์' },
+    // labels/hints above are Thai keys → rendered through t() below
   ];
   const setupDone  = setupSteps.filter(s=>s.done).length;
   const showSetup  = DATA._isLiveMode && setupDone < setupSteps.length;
@@ -95,9 +113,9 @@ function Dashboard({ go }){
       <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-end", marginBottom:22, flexWrap:"wrap", gap:12 }}>
         <div>
           <h1 style={{ fontFamily:"var(--ff-display)", fontSize:26, fontWeight:700, margin:0, letterSpacing:"-0.02em" }}>{greeting} {DATA.SCHOOL.owner} 👋</h1>
-          <p style={{ color:"var(--text-2)", margin:"5px 0 0", fontSize:14.5 }}>วันนี้มี <b style={{color:"var(--primary-ink)"}}>{todayCount} คาบเรียน</b> · มีนักเรียน {followUp.length} คนที่ต้องติดตาม</p>
+          <p style={{ color:"var(--text-2)", margin:"5px 0 0", fontSize:14.5 }}>{t('วันนี้มี')} <b style={{color:"var(--primary-ink)"}}>{t('{n} คาบเรียน',{n:todayCount})}</b> · {t('มีนักเรียน {n} คนที่ต้องติดตาม',{n:followUp.length})}</p>
         </div>
-        <button className="btn btn-primary" onClick={()=>go("schedule")}><Icon n="plus" size={18}/> จองคาบเรียน</button>
+        <button className="btn btn-primary" onClick={()=>go("schedule")}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>
       </div>
 
       {showSetup && (
@@ -105,10 +123,10 @@ function Dashboard({ go }){
           background:"linear-gradient(135deg, var(--primary-soft), var(--surface))" }}>
           <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:12, marginBottom:14, flexWrap:"wrap" }}>
             <div>
-              <div style={{ fontWeight:700, fontSize:16 }}>🚀 เริ่มต้นใช้งาน skooldee</div>
-              <div style={{ fontSize:13, color:"var(--text-2)", marginTop:2 }}>ทำ {setupSteps.length} ขั้นนี้ให้ครบ แล้วโรงเรียนของคุณก็พร้อมใช้งานเต็มรูปแบบ</div>
+              <div style={{ fontWeight:700, fontSize:16 }}>{t('🚀 เริ่มต้นใช้งาน skooldee')}</div>
+              <div style={{ fontSize:13, color:"var(--text-2)", marginTop:2 }}>{t('ทำ {n} ขั้นนี้ให้ครบ แล้วโรงเรียนของคุณก็พร้อมใช้งานเต็มรูปแบบ',{n:setupSteps.length})}</div>
             </div>
-            <div style={{ fontWeight:700, fontSize:14, color:"var(--primary-ink)", whiteSpace:"nowrap" }}>{setupDone}/{setupSteps.length} เสร็จแล้ว</div>
+            <div style={{ fontWeight:700, fontSize:14, color:"var(--primary-ink)", whiteSpace:"nowrap" }}>{setupDone}/{setupSteps.length} {t('เสร็จแล้ว')}</div>
           </div>
           {/* progress bar */}
           <div style={{ height:7, borderRadius:99, background:"var(--surface-2)", overflow:"hidden", marginBottom:16 }}>
@@ -127,12 +145,12 @@ function Dashboard({ go }){
                     {s.done ? <Icon n="check" size={16}/> : <Icon n={s.icon} size={16}/>}
                   </div>
                   <div style={{ flex:1, minWidth:0 }}>
-                    <div style={{ fontWeight:600, fontSize:14, textDecoration: s.done?"line-through":"none" }}>{i+1}. {s.label}</div>
-                    <div style={{ fontSize:12, color:"var(--text-3)" }}>{s.hint}</div>
+                    <div style={{ fontWeight:600, fontSize:14, textDecoration: s.done?"line-through":"none" }}>{i+1}. {t(s.label)}</div>
+                    <div style={{ fontSize:12, color:"var(--text-3)" }}>{t(s.hint)}</div>
                   </div>
                   {s.done
-                    ? <span style={{ fontSize:12.5, color:"var(--ok)", fontWeight:600, whiteSpace:"nowrap" }}>✓ เสร็จแล้ว</span>
-                    : <span style={{ fontSize:13, color: isNext?"var(--primary-ink)":"var(--text-3)", fontWeight:600, whiteSpace:"nowrap" }}>{isNext?"เริ่มเลย →":"→"}</span>}
+                    ? <span style={{ fontSize:12.5, color:"var(--ok)", fontWeight:600, whiteSpace:"nowrap" }}>{t('✓ เสร็จแล้ว')}</span>
+                    : <span style={{ fontSize:13, color: isNext?"var(--primary-ink)":"var(--text-3)", fontWeight:600, whiteSpace:"nowrap" }}>{isNext?t("เริ่มเลย →"):"→"}</span>}
                 </div>
               );
             })}
@@ -145,13 +163,13 @@ function Dashboard({ go }){
           background:"#ede9fe", border:"1.5px solid #8b5cf6", marginBottom:18, cursor:"pointer" }}>
           <div style={{ fontSize:22 }}>📝</div>
           <div style={{ flex:1 }}>
-            <div style={{ fontWeight:700, color:"#5b21b6", fontSize:14.5 }}>มีผู้สมัครเรียนใหม่ {DATA.ENROLLMENTS.length} คน รอพิจารณา</div>
+            <div style={{ fontWeight:700, color:"#5b21b6", fontSize:14.5 }}>{t('มีผู้สมัครเรียนใหม่ {n} คน รอพิจารณา',{n:DATA.ENROLLMENTS.length})}</div>
             <div style={{ fontSize:13, color:"#6d28d9", marginTop:1 }}>
-              {DATA.ENROLLMENTS.slice(0,3).map(e=>e.student_name).join(" · ")}{DATA.ENROLLMENTS.length>3?` และอีก ${DATA.ENROLLMENTS.length-3} คน`:""}
+              {DATA.ENROLLMENTS.slice(0,3).map(e=>e.student_name).join(" · ")}{DATA.ENROLLMENTS.length>3?t(' และอีก {n} คน',{n:DATA.ENROLLMENTS.length-3}):""}
             </div>
           </div>
           <button className="btn btn-sm" style={{ background:"#7c3aed", color:"#fff", border:"none", whiteSpace:"nowrap" }}
-            onClick={e=>{e.stopPropagation();go("students");}}>ดูรายชื่อ →</button>
+            onClick={e=>{e.stopPropagation();go("students");}}>{t('ดูรายชื่อ →')}</button>
         </div>
       )}
 
@@ -171,10 +189,10 @@ function Dashboard({ go }){
             <div style={{ fontSize:22 }}>{icon}</div>
             <div style={{ flex:1 }}>
               <div style={{ fontWeight:700, color:textColor, fontSize:14.5 }}>
-                {isExpired ? "แผนทดลองหมดอายุแล้ว" : `เหลือ ${days} วัน ${days===1?"":""}ของแผนทดลองใช้`}
+                {isExpired ? t("แผนทดลองหมดอายุแล้ว") : t('เหลือ {n} วันของแผนทดลองใช้',{n:days})}
               </div>
               <div style={{ fontSize:13, color:textColor, marginTop:1, opacity:0.8 }}>
-                {isExpired ? "กรุณาต่ออายุแผน เพื่อให้โรงเรียนของคุณสามารถใช้งานได้ต่อไป" : "กรุณาต่ออายุแผนเมื่อแผนปัจจุบันหมดอายุ"}
+                {isExpired ? t("กรุณาต่ออายุแผน เพื่อให้โรงเรียนของคุณสามารถใช้งานได้ต่อไป") : t("กรุณาต่ออายุแผนเมื่อแผนปัจจุบันหมดอายุ")}
               </div>
             </div>
           </div>
@@ -186,30 +204,30 @@ function Dashboard({ go }){
           background:"var(--danger-soft)", border:"1px solid color-mix(in oklch,var(--danger) 22%,var(--border))", marginBottom:18, cursor:"pointer" }}>
           <div style={{ fontSize:22 }}>⚠️</div>
           <div style={{ flex:1 }}>
-            <div style={{ fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)", fontSize:14.5 }}>มีนักเรียน {nearList.length} คนคอร์สใกล้หมด</div>
+            <div style={{ fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)", fontSize:14.5 }}>{t('มีนักเรียน {n} คนคอร์สใกล้หมด',{n:nearList.length})}</div>
             <div style={{ fontSize:13, color:"color-mix(in oklch,var(--danger) 65%,black)", marginTop:1 }}>
-              {nearList.slice(0,4).map(s=>{ const ne=DATA.nearEndingInfo?DATA.nearEndingInfo(s):{remaining:s.remaining,category:null,perSubject:false}; const subj=ne.perSubject&&ne.category?((DATA.CATS[ne.category]||{}).label||ne.category):null; return `${s.name} (${subj?subj+' ':''}เหลือ ${ne.remaining})`; }).join(" · ")}{nearList.length>4?` และอีก ${nearList.length-4} คน`:""} — ควรชวนต่อคอร์ส
+              {nearList.slice(0,4).map(s=>{ const ne=DATA.nearEndingInfo?DATA.nearEndingInfo(s):{remaining:s.remaining,category:null,perSubject:false}; const subj=ne.perSubject&&ne.category?t((DATA.CATS[ne.category]||{}).label||ne.category):null; return `${s.name} (${subj?subj+' ':''}${t('เหลือ {n}',{n:ne.remaining})})`; }).join(" · ")}{nearList.length>4?t(' และอีก {n} คน',{n:nearList.length-4}):""}{t(' — ควรชวนต่อคอร์ส')}
             </div>
           </div>
-          <button className="btn btn-sm hide-mobile" style={{ background:"#06c755", color:"#fff" }} onClick={(e)=>{ e.stopPropagation(); go("students"); }}><Icon n="bell" size={14}/> แจ้ง LINE</button>
+          <button className="btn btn-sm hide-mobile" style={{ background:"#06c755", color:"#fff" }} onClick={(e)=>{ e.stopPropagation(); go("students"); }}><Icon n="bell" size={14}/> {t('แจ้ง LINE')}</button>
         </div>
       )}
 
       {/* stats */}
       <div className="stat-grid" style={{ marginBottom:18 }}>
-        <Stat label="นักเรียนกำลังเรียน" val={totalStudents} icon="users" tone="var(--c-piano)"
+        <Stat label={t("นักเรียนกำลังเรียน")} val={totalStudents} icon="users" tone="var(--c-piano)"
           meta={newThisMonth>0
-            ? <span className="trend-up"><Icon n="trendUp" size={14}/> +{newThisMonth} เดือนนี้</span>
-            : <span style={{color:"var(--text-3)"}}>นักเรียนที่ยังเรียนอยู่</span>}/>
-        <Stat label="คาบเรียนวันนี้" val={todayCount} icon="calendar" tone="var(--c-dance)"
-          meta={<span style={{color:"var(--text-3)"}}>เหลืออีก {remainingToday} คาบ</span>}/>
+            ? <span className="trend-up"><Icon n="trendUp" size={14}/> {t('+{n} เดือนนี้',{n:newThisMonth})}</span>
+            : <span style={{color:"var(--text-3)"}}>{t('นักเรียนที่ยังเรียนอยู่')}</span>}/>
+        <Stat label={t("คาบเรียนวันนี้")} val={todayCount} icon="calendar" tone="var(--c-dance)"
+          meta={<span style={{color:"var(--text-3)"}}>{t('เหลืออีก {n} คาบ',{n:remainingToday})}</span>}/>
         {canFinance && <>
-        <Stat label={`รายได้เดือน ${currMonthLabel}`} val={DATA.baht(monthRev)} icon="wallet" tone="var(--c-guitar)" big
+        <Stat label={t('รายได้เดือน {m}',{m:currMonthLabel})} val={DATA.baht(monthRev)} icon="wallet" tone="var(--c-guitar)" big
           meta={Number(revDelta)>=0
-            ? <span className="trend-up"><Icon n="trendUp" size={14}/> +{revDelta}% จากเดือนก่อน</span>
-            : <span style={{color:"var(--danger)",fontWeight:600,display:"flex",alignItems:"center",gap:3,fontSize:12}}><Icon n="trendDown" size={14}/> {revDelta}% จากเดือนก่อน</span>}/>
-        <Stat label="ยอดค้างชำระ" val={DATA.baht(outstanding)} icon="receipt" tone="var(--danger)" big
-          meta={<span style={{color:"var(--danger)"}}>{followUp.filter(s=>s.balance>0).length} รายการ</span>}/>
+            ? <span className="trend-up"><Icon n="trendUp" size={14}/> {t('+{d}% จากเดือนก่อน',{d:revDelta})}</span>
+            : <span style={{color:"var(--danger)",fontWeight:600,display:"flex",alignItems:"center",gap:3,fontSize:12}}><Icon n="trendDown" size={14}/> {t('{d}% จากเดือนก่อน',{d:revDelta})}</span>}/>
+        <Stat label={t("ยอดค้างชำระ")} val={DATA.baht(outstanding)} icon="receipt" tone="var(--danger)" big
+          meta={<span style={{color:"var(--danger)"}}>{t('{n} รายการ',{n:followUp.filter(s=>s.balance>0).length})}</span>}/>
         </>}
       </div>
 
@@ -217,9 +235,9 @@ function Dashboard({ go }){
         {/* left */}
         <div style={{ display:"flex", flexDirection:"column", gap:18 }}>
           <div className="card card-pad">
-            <SectionHead title="รายได้ย้อนหลัง 7 เดือน">
+            <SectionHead title={t("รายได้ย้อนหลัง 7 เดือน")}>
               <span className="badge" style={{ background:"var(--ok-soft)", color:"color-mix(in oklch,var(--ok) 75%,black)" }}>
-                <Icon n="trendUp" size={14}/> {prevRev>0 ? `+${revDelta}%` : 'เดือนนี้'}
+                <Icon n="trendUp" size={14}/> {prevRev>0 ? `+${revDelta}%` : t('เดือนนี้')}
               </span>
             </SectionHead>
             <BarChart data={DATA.REVENUE} height={150} color="var(--primary)"/>
@@ -227,15 +245,15 @@ function Dashboard({ go }){
 
           <div className="card">
             <div className="card-pad" style={{ paddingBottom:6 }}>
-              <SectionHead title={`ตารางวันนี้ · ${DATA.TODAY_LABEL}`}>
-                <button className="btn btn-soft btn-sm" onClick={()=>go("schedule")}>ดูทั้งหมด <Icon n="chevron" size={14}/></button>
+              <SectionHead title={`${t('ตารางวันนี้')} · ${DATA.TODAY_LABEL}`}>
+                <button className="btn btn-soft btn-sm" onClick={()=>go("schedule")}>{t('ดูทั้งหมด')} <Icon n="chevron" size={14}/></button>
               </SectionHead>
             </div>
             <div style={{ padding:"0 8px 8px" }}>
               {DATA.TODAY.length===0
                 ? <div style={{ textAlign:"center", padding:"22px 16px", color:"var(--text-3)", fontSize:13.5 }}>
                     <div style={{ fontSize:28, marginBottom:6 }}>📅</div>
-                    วันนี้ไม่มีคาบเรียน
+                    {t('วันนี้ไม่มีคาบเรียน')}
                   </div>
                 : DATA.TODAY.map((c,i)=> <TodayRow key={i} c={c}/>)}
             </div>
@@ -246,14 +264,14 @@ function Dashboard({ go }){
         <div style={{ display:"flex", flexDirection:"column", gap:18 }}>
           {DATA._isLiveMode && window.API && window.API.classConfirmations && <ClassConfirmCard/>}
           <div className="card card-pad">
-            <SectionHead title="สัดส่วนนักเรียน"/>
+            <SectionHead title={t("สัดส่วนนักเรียน")}/>
             <div style={{ display:"flex", gap:18, alignItems:"center" }}>
               <Donut segments={mix} size={132}/>
               <div style={{ flex:1, display:"flex", flexDirection:"column", gap:9 }}>
                 {mix.map((m,i)=>(
                   <div key={i} style={{ display:"flex", alignItems:"center", gap:9, fontSize:13.5 }}>
                     <span className="dotmark" style={{ background:m.color, width:10, height:10 }}></span>
-                    <span style={{ flex:1, color:"var(--text-2)" }}>{m.label}</span>
+                    <span style={{ flex:1, color:"var(--text-2)" }}>{t(m.label)}</span>
                     <b>{m.v}</b>
                   </div>
                 ))}
@@ -262,12 +280,12 @@ function Dashboard({ go }){
           </div>
 
           <div className="card card-pad">
-            <SectionHead title="ต้องติดตาม">
+            <SectionHead title={t("ต้องติดตาม")}>
               {followUp.length>0 && <span className="nav-badge" style={{ background:"var(--danger)" }}>{followUp.length}</span>}
             </SectionHead>
             <div style={{ display:"flex", flexDirection:"column", gap:4 }}>
               {followUp.length===0 && <div style={{ textAlign:"center", padding:"18px 8px", color:"var(--text-3)", fontSize:13 }}>
-                <div style={{ fontSize:24, marginBottom:4 }}>✓</div>ทุกอย่างเรียบร้อยดี
+                <div style={{ fontSize:24, marginBottom:4 }}>✓</div>{t('ทุกอย่างเรียบร้อยดี')}
               </div>}
               {followUp.map(s=>(
                 <div key={s.id} onClick={()=>go("students")} style={{ display:"flex", alignItems:"center", gap:11, padding:"9px 8px", borderRadius:11, cursor:"pointer" }}
@@ -278,8 +296,8 @@ function Dashboard({ go }){
                     <div style={{ fontSize:12, color:"var(--text-3)" }}>{s.teacher}</div>
                   </div>
                   {s.balance>0
-                    ? <span className="badge" style={{ background:"var(--danger-soft)", color:"color-mix(in oklch,var(--danger) 78%,black)" }}>ค้าง {DATA.baht(s.balance)}</span>
-                    : <span className="badge" style={{ background:"var(--warn-soft)", color:"color-mix(in oklch,var(--warn) 70%,black)" }}>ใกล้หมด · {(DATA.nearEndingInfo?DATA.nearEndingInfo(s).remaining:s.remaining)} ครั้ง</span>}
+                    ? <span className="badge" style={{ background:"var(--danger-soft)", color:"color-mix(in oklch,var(--danger) 78%,black)" }}>{t('ค้าง {v}',{v:DATA.baht(s.balance)})}</span>
+                    : <span className="badge" style={{ background:"var(--warn-soft)", color:"color-mix(in oklch,var(--warn) 70%,black)" }}>{t('ใกล้หมด · {n} ครั้ง',{n:(DATA.nearEndingInfo?DATA.nearEndingInfo(s).remaining:s.remaining)})}</span>}
                 </div>
               ))}
             </div>
@@ -308,7 +326,7 @@ function Stat({ label, val, icon, tone, meta, big }){
 
 function TodayRow({ c }){
   const cat = DATA.CATS[c.cat] || Object.values(DATA.CATS)[0] || { color:"var(--primary)", icon:"📚", label:"" };
-  const stMap = { done:{t:"จบแล้ว",c:"var(--text-3)"}, now:{t:"กำลังเรียน",c:"var(--ok)"}, next:{t:"ถัดไป",c:"var(--text-3)"} };
+  const stMap = { done:{t:t("จบแล้ว"),c:"var(--text-3)"}, now:{t:t("กำลังเรียน"),c:"var(--ok)"}, next:{t:t("ถัดไป"),c:"var(--text-3)"} };
   const st = stMap[c.status];
   return (
     <div style={{ display:"flex", alignItems:"center", gap:13, padding:"11px 12px", borderRadius:11,
@@ -319,11 +337,11 @@ function TodayRow({ c }){
       </div>
       <div style={{ width:3, alignSelf:"stretch", borderRadius:3, background:cat.color }}></div>
       <div style={{ flex:1, minWidth:0 }}>
-        <div style={{ fontWeight:600, fontSize:14.5 }}>{cat.icon} {cat.label} <span style={{ color:"var(--text-3)", fontWeight:400, fontSize:12.5 }}>{c.time}–{c.end}</span></div>
+        <div style={{ fontWeight:600, fontSize:14.5 }}>{cat.icon} {t(cat.label)} <span style={{ color:"var(--text-3)", fontWeight:400, fontSize:12.5 }}>{c.time}–{c.end}</span></div>
         <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{DATA.dispName(c.student)} · {c.teacher} · {c.room}</div>
       </div>
       {c.status==="now"
-        ? <span className="badge" style={{ background:"var(--ok)", color:"#fff" }}>● สด</span>
+        ? <span className="badge" style={{ background:"var(--ok)", color:"#fff" }}>{t('● สด')}</span>
         : <span style={{ fontSize:12.5, color:st.c, fontWeight:600 }}>{st.t}</span>}
     </div>
   );
@@ -360,15 +378,19 @@ function Schedule(){
   const _todayDow = typeof DATA._todayDow==='number' ? DATA._todayDow : (new Date().getDay()+6)%7;
   const TODAY_COL = weekOffset===0 ? _todayDow : -1; // only highlight today column on current week
   // compute displayed week's start date (offset by weekOffset * 7 days)
+  const _isEN = getLang()==='en';
   const _thaiMons = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const _enMons   = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const _mons = _isEN ? _enMons : _thaiMons;
+  const _yr = (d)=> _isEN ? d.getFullYear() : d.getFullYear()+543;   // EN=Gregorian, TH=Buddhist era
   const _baseStart = DATA._weekStart || (()=>{ const d=new Date(); d.setDate(d.getDate()-_todayDow); d.setHours(0,0,0,0); return d; })();
   const _wd = new Date(_baseStart); _wd.setDate(_baseStart.getDate() + weekOffset*7);
   const _we = new Date(_wd); _we.setDate(_wd.getDate()+6);
   const weekLabel = _wd.getMonth()===_we.getMonth()
-    ? `${_wd.getDate()} – ${_we.getDate()} ${_thaiMons[_wd.getMonth()]} ${_wd.getFullYear()+543}`
-    : `${_wd.getDate()} ${_thaiMons[_wd.getMonth()]} – ${_we.getDate()} ${_thaiMons[_we.getMonth()]} ${_wd.getFullYear()+543}`;
-  const dayDates = DATA.DAYS.map((_d,i)=>{ const d2=new Date(_wd); d2.setDate(_wd.getDate()+i); return { date:d2.getDate(), mon:_thaiMons[d2.getMonth()] }; });
-  const weekHint = weekOffset===0 ? 'สัปดาห์นี้' : weekOffset===-1 ? 'สัปดาห์ที่แล้ว' : weekOffset===1 ? 'สัปดาห์หน้า' : (weekOffset>0?`อีก ${weekOffset} สัปดาห์`:`${Math.abs(weekOffset)} สัปดาห์ก่อน`);
+    ? `${_wd.getDate()} – ${_we.getDate()} ${_mons[_wd.getMonth()]} ${_yr(_wd)}`
+    : `${_wd.getDate()} ${_mons[_wd.getMonth()]} – ${_we.getDate()} ${_mons[_we.getMonth()]} ${_yr(_wd)}`;
+  const dayDates = DATA.DAYS.map((_d,i)=>{ const d2=new Date(_wd); d2.setDate(_wd.getDate()+i); return { date:d2.getDate(), mon:_mons[d2.getMonth()] }; });
+  const weekHint = weekOffset===0 ? t('สัปดาห์นี้') : weekOffset===-1 ? t('สัปดาห์ที่แล้ว') : weekOffset===1 ? t('สัปดาห์หน้า') : (weekOffset>0?t('อีก {n} สัปดาห์',{n:weekOffset}):t('{n} สัปดาห์ก่อน',{n:Math.abs(weekOffset)}));
 
   // date-specific exceptions for the displayed week
   const _ymd = (d)=> d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -391,7 +413,7 @@ function Schedule(){
   });
 
   // ---- room view: columns are rooms, for one selected weekday ----
-  const UNASSIGNED = '— ไม่ระบุห้อง —';
+  const UNASSIGNED = t('— ไม่ระบุห้อง —');
   const allRooms = Array.from(new Set((DATA.SCHEDULE||[]).map(s=>s.room).filter(r=>r&&r!=='-')));
   if(!allRooms.length) Object.values(DATA.CATS).forEach(c=>{ if(c.room && allRooms.indexOf(c.room)<0) allRooms.push(c.room); });
   const roomDayItems = items.filter(s=>s.day===roomDay);
@@ -463,7 +485,7 @@ function Schedule(){
             ? { ...s, day:m.toDay, start:fmtMin(m.toStartMin), end:fmtMin(m.toEndMin), _durationMin:m.toEndMin-m.toStartMin } : s);
           bumpData();
         }
-        showToast('ย้ายคาบถาวรแล้ว ✓');
+        showToast(t('ย้ายคาบถาวรแล้ว ✓'));
       } else {
         if(DATA._isLiveMode && DATA.addException){
           await DATA.addException({ type:'cancel', slot_id:m.ev._slotId, date:fromDate });
@@ -476,9 +498,9 @@ function Schedule(){
             ? { ...s, day:m.toDay, start:fmtMin(m.toStartMin), end:fmtMin(m.toEndMin) } : s);
           bumpData();
         }
-        showToast('ย้ายเฉพาะสัปดาห์นี้แล้ว ✓');
+        showToast(t('ย้ายเฉพาะสัปดาห์นี้แล้ว ✓'));
       }
-    }catch(err){ showToast('ย้ายไม่สำเร็จ'); }
+    }catch(err){ showToast(t('ย้ายไม่สำเร็จ')); }
     setMoveAsk(null);
   };
 
@@ -487,44 +509,44 @@ function Schedule(){
       <div className="section-head" style={{ marginBottom:16 }}>
         <div style={{ display:"flex", alignItems:"center", gap:12 }}>
           <div style={{ display:"flex", gap:4 }}>
-            <button className="icon-btn" title="สัปดาห์ก่อน" onClick={()=>setWeekOffset(v=>v-1)}><Icon n="chevL" size={18}/></button>
-            <button className="icon-btn" title="สัปดาห์ถัดไป" onClick={()=>setWeekOffset(v=>v+1)}><Icon n="chevron" size={18}/></button>
+            <button className="icon-btn" title={t("สัปดาห์ก่อน")} onClick={()=>setWeekOffset(v=>v-1)}><Icon n="chevL" size={18}/></button>
+            <button className="icon-btn" title={t("สัปดาห์ถัดไป")} onClick={()=>setWeekOffset(v=>v+1)}><Icon n="chevron" size={18}/></button>
           </div>
           <div>
             <div style={{ display:'flex', alignItems:'baseline', gap:8 }}>
               <div style={{ fontFamily:"var(--ff-display)", fontWeight:700, fontSize:18 }}>{weekLabel}</div>
-              {weekOffset!==0 && <button className="btn btn-ghost btn-sm" style={{ fontSize:11, padding:'2px 8px', height:'auto' }} onClick={()=>setWeekOffset(0)}>กลับสัปดาห์นี้</button>}
+              {weekOffset!==0 && <button className="btn btn-ghost btn-sm" style={{ fontSize:11, padding:'2px 8px', height:'auto' }} onClick={()=>setWeekOffset(0)}>{t('กลับสัปดาห์นี้')}</button>}
             </div>
-            <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{weekHint} · {items.length} คาบเรียน</div>
+            <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{weekHint} · {t('{n} คาบเรียน',{n:items.length})}</div>
           </div>
         </div>
         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
           <div className="seg-toggle" style={{ display:"flex", background:"var(--surface-2)", borderRadius:10, padding:3, gap:2 }}>
-            <button className={"btn btn-sm"+(viewMode==="day"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("day")} title="ดูตารางตามวัน"><Icon n="calendar" size={14}/> <span className="hide-mobile">ตามวัน</span></button>
-            <button className={"btn btn-sm"+(viewMode==="room"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("room")} title="ดูตารางตามห้องเรียน">🚪 <span className="hide-mobile">ตามห้อง</span></button>
+            <button className={"btn btn-sm"+(viewMode==="day"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("day")} title={t("ดูตารางตามวัน")}><Icon n="calendar" size={14}/> <span className="hide-mobile">{t('ตามวัน')}</span></button>
+            <button className={"btn btn-sm"+(viewMode==="room"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("room")} title={t("ดูตารางตามห้องเรียน")}>🚪 <span className="hide-mobile">{t('ตามห้อง')}</span></button>
           </div>
-          <button className="btn btn-ghost" onClick={()=>setLeaveOpen(true)} title="แจ้งลา / บันทึกการลาของครู">🌴 <span className="hide-mobile">แจ้งลา</span></button>
-          <button className="btn btn-ghost" onClick={()=>setMakeupOpen(true)} title="เพิ่มคาบเรียนชดเชยครั้งเดียว"><Icon n="plus" size={16}/> ชดเชย</button>
+          <button className="btn btn-ghost" onClick={()=>setLeaveOpen(true)} title={t("แจ้งลา / บันทึกการลาของครู")}>🌴 <span className="hide-mobile">{t('แจ้งลา')}</span></button>
+          <button className="btn btn-ghost" onClick={()=>setMakeupOpen(true)} title={t("เพิ่มคาบเรียนชดเชยครั้งเดียว")}><Icon n="plus" size={16}/> {t('ชดเชย')}</button>
           {DATA._isLiveMode && (
-            <button className="btn btn-ghost" onClick={()=>setMakeupReqOpen(v=>!v)} title="คำขอเรียนชดเชยจากผู้ปกครอง"
+            <button className="btn btn-ghost" onClick={()=>setMakeupReqOpen(v=>!v)} title={t("คำขอเรียนชดเชยจากผู้ปกครอง")}
               style={ pendingMakeups>0 ? { background:'#0ea5e9', color:'#fff', border:'none', position:'relative' } : { position:'relative' } }>
-              🔄 <span className="hide-mobile">คำขอชดเชย</span>{pendingMakeups>0 && <span className="nav-badge" style={{ background:'#fff', color:'#0ea5e9', top:-6, right:-6 }}>{pendingMakeups}</span>}
+              🔄 <span className="hide-mobile">{t('คำขอชดเชย')}</span>{pendingMakeups>0 && <span className="nav-badge" style={{ background:'#fff', color:'#0ea5e9', top:-6, right:-6 }}>{pendingMakeups}</span>}
             </button>
           )}
-          <button className="btn btn-ghost" onClick={()=>setEventsOpen(true)} title="เพิ่มอีเว้นท์หรือวันหยุดของโรงเรียน">🎉 <span className="hide-mobile">อีเว้นท์/วันหยุด</span></button>
+          <button className="btn btn-ghost" onClick={()=>setEventsOpen(true)} title={t("เพิ่มอีเว้นท์หรือวันหยุดของโรงเรียน")}>🎉 <span className="hide-mobile">{t('อีเว้นท์/วันหยุด')}</span></button>
           {DATA._isLiveMode && (planHas('booking')
-            ? <button className="btn btn-ghost" onClick={()=>setSessionsOpen(true)} title="เปิดคลาสให้ผู้ปกครอง/นักเรียนจองออนไลน์เอง">📅 <span className="hide-mobile">จองออนไลน์</span></button>
-            : <button className="btn btn-ghost" onClick={()=>showToast('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน')} title="ฟีเจอร์ ACADEMY ขึ้นไป">📅 <span className="hide-mobile">จองออนไลน์</span> <span style={{ fontSize:9, fontWeight:800, color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'1px 6px', borderRadius:10, marginLeft:2 }}>ACADEMY</span></button>)}
-          <button className="btn btn-primary" onClick={()=>setBooking({})}><Icon n="plus" size={18}/> จองคาบเรียน</button>
+            ? <button className="btn btn-ghost" onClick={()=>setSessionsOpen(true)} title={t("เปิดคลาสให้ผู้ปกครอง/นักเรียนจองออนไลน์เอง")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span></button>
+            : <button className="btn btn-ghost" onClick={()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน'))} title={t("ฟีเจอร์ ACADEMY ขึ้นไป")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span> <span style={{ fontSize:9, fontWeight:800, color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'1px 6px', borderRadius:10, marginLeft:2 }}>ACADEMY</span></button>)}
+          <button className="btn btn-primary" onClick={()=>setBooking({})}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>
         </div>
       </div>
 
       {/* category filter */}
       <div className="tag-filter" style={{ marginBottom:14 }}>
-        <button className={"chip"+(filter==="all"?" active":"")} onClick={()=>setFilter("all")}>ทุกคลาส</button>
+        <button className={"chip"+(filter==="all"?" active":"")} onClick={()=>setFilter("all")}>{t('ทุกคลาส')}</button>
         {Object.values(DATA.CATS).map(c=>(
           <button key={c.key} className={"chip"+(filter===c.key?" active":"")} onClick={()=>setFilter(c.key)}>
-            <span className="dotmark" style={{ background:c.color }}></span>{c.label}
+            <span className="dotmark" style={{ background:c.color }}></span>{t(c.label)}
           </button>
         ))}
       </div>
@@ -541,7 +563,7 @@ function Schedule(){
             <div className="sc-corner"></div>
             {DATA.DAYS.map((d,i)=>(
               <div key={i} className="sc-dayhead" style={ holidayCol[i] ? { background:"#fef3c7" } : (i===TODAY_COL ? { background:"var(--primary-soft)" } : null) }>
-                <div className="cal-day" style={ i===TODAY_COL ? { color:"var(--primary-ink)" } : null }>{d.d}</div>
+                <div className="cal-day" style={ i===TODAY_COL ? { color:"var(--primary-ink)" } : null }>{t(d.d)}</div>
                 <div className="cal-date">{dayDates[i].date} {dayDates[i].mon}</div>
                 {eventsByDay[i].map((ev,ei)=>(
                   <div key={ei} title={ev.title+(ev.note?(' · '+ev.note):'')}
@@ -554,8 +576,8 @@ function Schedule(){
                 ))}
                 {dayStats[i].total>0 && (
                   <div style={{ display:'flex', alignItems:'center', justifyContent:'center', gap:6, marginTop:3, flexWrap:'wrap' }}
-                    title={Object.entries(dayStats[i].byCat).map(([c,n])=>`${(DATA.CATS[c]||{}).label||c} ${n}`).join(' · ')}>
-                    <span style={{ fontSize:11, fontWeight:700, color:'var(--text-2)' }}>{dayStats[i].total} คน</span>
+                    title={Object.entries(dayStats[i].byCat).map(([c,n])=>`${t((DATA.CATS[c]||{}).label||c)} ${n}`).join(' · ')}>
+                    <span style={{ fontSize:11, fontWeight:700, color:'var(--text-2)' }}>{t('{n} คน',{n:dayStats[i].total})}</span>
                     <span style={{ display:'inline-flex', alignItems:'center', gap:5 }}>
                       {Object.entries(dayStats[i].byCat).map(([c,n])=>(
                         <span key={c} style={{ display:'inline-flex', alignItems:'center', gap:2, fontSize:10.5, color:'var(--text-3)' }}>
@@ -604,8 +626,8 @@ function Schedule(){
                         borderStyle: ev._makeup ? 'dashed' : 'solid',
                         cursor: draggable ? 'grab' : 'pointer', touchAction: draggable ? 'none' : 'auto',
                         opacity: cancelled ? 0.5 : 1, textDecoration: cancelled ? 'line-through' : 'none' }}>
-                      <div className="sc-ev-name">{ev._makeup?'🔄 ':''}{DATA.dispName(ev.student)}{cancelled?' · ยกเลิก':''}</div>
-                      {ht>=38 && <div className="sc-ev-time">{ev.start}–{ev.end}{ev._makeup?' · ชดเชย':''}</div>}
+                      <div className="sc-ev-name">{ev._makeup?'🔄 ':''}{DATA.dispName(ev.student)}{cancelled?t(' · ยกเลิก'):''}</div>
+                      {ht>=38 && <div className="sc-ev-time">{ev.start}–{ev.end}{ev._makeup?t(' · ชดเชย'):''}</div>}
                     </div>
                   );
                 })}
@@ -620,18 +642,18 @@ function Schedule(){
       <div className="card" style={{ overflow:"hidden" }}>
         {/* weekday picker (room view shows one day at a time) */}
         <div style={{ display:"flex", gap:6, padding:"12px 14px", flexWrap:"wrap", borderBottom:"1px solid var(--border)", alignItems:"center" }}>
-          <span style={{ fontSize:12.5, color:"var(--text-3)", marginRight:4 }}>วัน:</span>
+          <span style={{ fontSize:12.5, color:"var(--text-3)", marginRight:4 }}>{t('วัน:')}</span>
           {DATA.DAYS.map((d,i)=>(
             <button key={i} className={"chip"+(roomDay===i?" active":"")} onClick={()=>setRoomDay(i)}>
-              {d.d}{i===_todayDow && weekOffset===0 ? " ·วันนี้" : ""}
+              {t(d.d)}{i===_todayDow && weekOffset===0 ? t(" ·วันนี้") : ""}
             </button>
           ))}
         </div>
         {roomCols.length===0 ? (
           <div style={{ textAlign:"center", padding:"42px 16px", color:"var(--text-3)", fontSize:14, lineHeight:1.6 }}>
             <div style={{ fontSize:30, marginBottom:8 }}>🚪</div>
-            ยังไม่มีห้องเรียนในตาราง<br/>
-            <span style={{ fontSize:12.5 }}>กำหนดห้องได้ตอน "จองคาบเรียน" หรือในตั้งค่า › ประเภทวิชา</span>
+            {t('ยังไม่มีห้องเรียนในตาราง')}<br/>
+            <span style={{ fontSize:12.5 }}>{t('กำหนดห้องได้ตอน "จองคาบเรียน" หรือในตั้งค่า › ประเภทวิชา')}</span>
           </div>
         ) : (
         <div className="sc-wrap">
@@ -639,8 +661,8 @@ function Schedule(){
             <div className="sc-corner"></div>
             {roomCols.map((rm,i)=>(
               <div key={i} className="sc-dayhead">
-                <div className="cal-day" style={{ fontSize:13, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>🚪 {rm}</div>
-                <div className="cal-date">{byRoom[i].length} คาบ</div>
+                <div className="cal-day" style={{ fontSize:13, whiteSpace:"nowrap", overflow:"hidden", textOverflow:"ellipsis" }}>🚪 {t(rm)}</div>
+                <div className="cal-date">{t('{n} คาบ',{n:byRoom[i].length})}</div>
               </div>
             ))}
             <div className="sc-gutter" style={{ height:H }}>
@@ -663,7 +685,7 @@ function Schedule(){
                       style={{ top:top+1, height:ht-2, left:`calc(${(ev._lane/ev._cols)*100}% + 2px)`, width:`calc(${100/ev._cols}% - ${gap}px)`,
                         background:catS, borderColor:catC, color:`color-mix(in oklch, ${catC} 74%, black)`,
                         opacity: cancelled ? 0.5 : 1, textDecoration: cancelled ? 'line-through' : 'none' }}>
-                      <div className="sc-ev-name">{DATA.dispName(ev.student)}{cancelled?' · ยกเลิก':''}</div>
+                      <div className="sc-ev-name">{DATA.dispName(ev.student)}{cancelled?t(' · ยกเลิก'):''}</div>
                       {ht>=38 && <div className="sc-ev-time">{ev.start}–{ev.end} · {ev.teacher}</div>}
                     </div>
                   );
@@ -682,38 +704,37 @@ function Schedule(){
         } else {
           DATA.SCHEDULE = DATA.SCHEDULE.filter(s=>s._slotId!==sel._slotId); bumpData();
         }
-        setSel(null); showToast("ลบคาบเรียนถาวรแล้ว");
+        setSel(null); showToast(t("ลบคาบเรียนถาวรแล้ว"));
       }}/>}
-      {booking && <BookingDrawer slot={booking} onClose={()=>setBooking(null)} onSave={()=>{ setBooking(null); showToast("จองคาบเรียนสำเร็จ"); }}/>}
-      {makeupOpen && <MakeupDrawer onClose={()=>setMakeupOpen(false)} onSave={()=>{ setMakeupOpen(false); showToast("เพิ่มคาบชดเชยแล้ว ✓"); }}/>}
+      {booking && <BookingDrawer slot={booking} onClose={()=>setBooking(null)} onSave={()=>{ setBooking(null); showToast(t("จองคาบเรียนสำเร็จ")); }}/>}
+      {makeupOpen && <MakeupDrawer onClose={()=>setMakeupOpen(false)} onSave={()=>{ setMakeupOpen(false); showToast(t("เพิ่มคาบชดเชยแล้ว ✓")); }}/>}
       {eventsOpen && <EventsDrawer onClose={()=>setEventsOpen(false)} showToast={showToast}/>}
       {leaveOpen && <LeaveRequestDrawer onClose={()=>setLeaveOpen(false)} showToast={showToast}/>}
       {sessionsOpen && <BookableSessionsManager onClose={()=>setSessionsOpen(false)} showToast={showToast}/>}
       {moveAsk && (
-        <Drawer title="ย้ายคาบเรียน"
-          sub={`${DATA.DAYS[moveAsk.originDay].d} ${moveAsk.ev.start} → ${DATA.DAYS[moveAsk.toDay].d} ${fmtMin(moveAsk.toStartMin)}–${fmtMin(moveAsk.toEndMin)} น.`}
+        <Drawer title={t("ย้ายคาบเรียน")}
+          sub={`${t(DATA.DAYS[moveAsk.originDay].d)} ${moveAsk.ev.start} → ${t(DATA.DAYS[moveAsk.toDay].d)} ${fmtMin(moveAsk.toStartMin)}–${fmtMin(moveAsk.toEndMin)} ${t('น.')}`}
           onClose={()=>setMoveAsk(null)} accent="var(--primary)"
-          footer={<button className="btn btn-ghost" style={{ flex:1 }} onClick={()=>setMoveAsk(null)}>ยกเลิก</button>}>
+          footer={<button className="btn btn-ghost" style={{ flex:1 }} onClick={()=>setMoveAsk(null)}>{t('ยกเลิก')}</button>}>
           <div className="card" style={{ padding:"4px 16px", marginBottom:16 }}>
-            <div className="kv"><span className="k">นักเรียน</span><span className="v">{DATA.dispName(moveAsk.ev.student)}</span></div>
-            <div className="kv"><span className="k">ครู</span><span className="v">{moveAsk.ev.teacher}</span></div>
-            <div className="kv"><span className="k">ย้ายไป</span><span className="v">{DATA.DAYS[moveAsk.toDay].d} · {fmtMin(moveAsk.toStartMin)}–{fmtMin(moveAsk.toEndMin)} น.</span></div>
+            <div className="kv"><span className="k">{t('นักเรียน')}</span><span className="v">{DATA.dispName(moveAsk.ev.student)}</span></div>
+            <div className="kv"><span className="k">{t('ครู')}</span><span className="v">{moveAsk.ev.teacher}</span></div>
+            <div className="kv"><span className="k">{t('ย้ายไป')}</span><span className="v">{t(DATA.DAYS[moveAsk.toDay].d)} · {fmtMin(moveAsk.toStartMin)}–{fmtMin(moveAsk.toEndMin)} {t('น.')}</span></div>
           </div>
           {moveAsk.conflicts.length>0 && (
             <div style={{ background:'var(--warn-soft)', border:'1px solid color-mix(in oklch,var(--warn) 35%,var(--border))', borderRadius:10, padding:'10px 13px', marginBottom:14, fontSize:12.5, color:'color-mix(in oklch,var(--warn) 62%,black)', lineHeight:1.55 }}>
-              ⚠️ เวลาทับซ้อนกับ {moveAsk.conflicts.slice(0,2).map(o=>`${DATA.dispName(o.student)} (${o.start}–${o.end})`).join(', ')} — ย้ายได้ แต่โปรดตรวจสอบ
+              {t('⚠️ เวลาทับซ้อนกับ {list} — ย้ายได้ แต่โปรดตรวจสอบ',{list:moveAsk.conflicts.slice(0,2).map(o=>`${DATA.dispName(o.student)} (${o.start}–${o.end})`).join(', ')})}
             </div>
           )}
           <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
             <button className="btn btn-primary" onClick={()=>doMove('permanent')}>
-              <Icon n="calendar" size={16}/> ย้ายถาวร (ทุกสัปดาห์)
+              <Icon n="calendar" size={16}/> {t('ย้ายถาวร (ทุกสัปดาห์)')}
             </button>
             <button className="btn btn-soft" onClick={()=>doMove('once')}>
-              🔄 ย้ายเฉพาะสัปดาห์นี้
+              🔄 {t('ย้ายเฉพาะสัปดาห์นี้')}
             </button>
-            <div style={{ fontSize:12, color:'var(--text-3)', lineHeight:1.55, marginTop:2 }}>
-              <b>ถาวร</b> = แก้ตารางประจำสัปดาห์ทุกสัปดาห์ · <b>เฉพาะสัปดาห์นี้</b> = ยกเลิกคาบเดิมเฉพาะวันนั้น แล้วสร้างคาบชดเชยในเวลาใหม่ (สัปดาห์อื่นยังเหมือนเดิม)
-            </div>
+            <div style={{ fontSize:12, color:'var(--text-3)', lineHeight:1.55, marginTop:2 }}
+              dangerouslySetInnerHTML={{ __html: t('<b>ถาวร</b> = แก้ตารางประจำสัปดาห์ทุกสัปดาห์ · <b>เฉพาะสัปดาห์นี้</b> = ยกเลิกคาบเดิมเฉพาะวันนั้น แล้วสร้างคาบชดเชยในเวลาใหม่ (สัปดาห์อื่นยังเหมือนเดิม)') }}/>
           </div>
         </Drawer>
       )}
@@ -730,32 +751,35 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
   const [roomBusy, setRoomBusy] = useState(false);
   const cat = DATA.CATS[c.cat] || Object.values(DATA.CATS)[0] || {};
   const day = DATA.DAYS[c.day];
-  const dateLabel = c._date ? (()=>{ const d=new Date(c._date+'T00:00:00'); return `${d.getDate()} ${['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'][d.getMonth()]}`; })() : '';
-  const handleCancel = async()=>{ if(!confirm('ลบคาบนี้ถาวร (ทุกสัปดาห์)?')) return; setDelBusy(true); await onCancel(); };
+  const _mons = getLang()==='en'
+    ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+    : ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const dateLabel = c._date ? (()=>{ const d=new Date(c._date+'T00:00:00'); return `${d.getDate()} ${_mons[d.getMonth()]}`; })() : '';
+  const handleCancel = async()=>{ if(!confirm(t('ลบคาบนี้ถาวร (ทุกสัปดาห์)?'))) return; setDelBusy(true); await onCancel(); };
 
   // cancel this specific date only
   const cancelThisDate = async()=>{
     setBusy(true);
     try{
       if(DATA.addException) await DATA.addException({ type:'cancel', slot_id:c._slotId, date:c._date });
-      showToast(`ยกเลิกคาบวันที่ ${dateLabel} แล้ว`); onClose();
-    }catch(e){ showToast('ทำรายการไม่สำเร็จ'); setBusy(false); }
+      showToast(t('ยกเลิกคาบวันที่ {d} แล้ว',{d:dateLabel})); onClose();
+    }catch(e){ showToast(t('ทำรายการไม่สำเร็จ')); setBusy(false); }
   };
   // undo a date cancellation
   const undoCancel = async()=>{
     setBusy(true);
     try{
       if(DATA.deleteException) await DATA.deleteException(c._cancelExcId);
-      showToast('กู้คืนคาบเรียนแล้ว'); onClose();
-    }catch(e){ showToast('ทำรายการไม่สำเร็จ'); setBusy(false); }
+      showToast(t('กู้คืนคาบเรียนแล้ว')); onClose();
+    }catch(e){ showToast(t('ทำรายการไม่สำเร็จ')); setBusy(false); }
   };
   // delete a one-time makeup class
   const delMakeup = async()=>{
     setBusy(true);
     try{
       if(DATA.deleteException) await DATA.deleteException(c.id||c._dbId);
-      showToast('ลบคาบชดเชยแล้ว'); onClose();
-    }catch(e){ showToast('ทำรายการไม่สำเร็จ'); setBusy(false); }
+      showToast(t('ลบคาบชดเชยแล้ว')); onClose();
+    }catch(e){ showToast(t('ทำรายการไม่สำเร็จ')); setBusy(false); }
   };
   // save an edited room for this (recurring) slot — affects every week
   const saveRoom = async()=>{
@@ -769,75 +793,75 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
         bumpData();
       }
       c.room = nv||'-'; setEditRoom(false);
-      showToast('แก้ห้องเรียนแล้ว ✓');
-    }catch(e){ showToast('แก้ไม่สำเร็จ'); }
+      showToast(t('แก้ห้องเรียนแล้ว ✓'));
+    }catch(e){ showToast(t('แก้ไม่สำเร็จ')); }
     setRoomBusy(false);
   };
 
   let footer;
   if(c._makeup){
     footer = <>
-      <button className="btn btn-ghost" style={{ flex:1, color:'var(--danger)' }} onClick={delMakeup} disabled={busy}>{busy?'กำลังลบ…':'ลบคาบชดเชย'}</button>
-      <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> เช็คชื่อ</button>
+      <button className="btn btn-ghost" style={{ flex:1, color:'var(--danger)' }} onClick={delMakeup} disabled={busy}>{busy?t('กำลังลบ…'):t('ลบคาบชดเชย')}</button>
+      <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> {t('เช็คชื่อ')}</button>
     </>;
   } else if(c._cancelled){
     footer = <>
-      <button className="btn btn-primary" style={{ flex:1 }} onClick={undoCancel} disabled={busy}>{busy?'กำลังกู้คืน…':'↩ กู้คืนคาบนี้'}</button>
+      <button className="btn btn-primary" style={{ flex:1 }} onClick={undoCancel} disabled={busy}>{busy?t('กำลังกู้คืน…'):t('↩ กู้คืนคาบนี้')}</button>
     </>;
   } else {
     footer = <>
-      <button className="btn btn-ghost" style={{ flex:1 }} onClick={cancelThisDate} disabled={busy}>{busy?'…':`ยกเลิกวันที่ ${dateLabel}`}</button>
-      <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> เช็คชื่อ</button>
+      <button className="btn btn-ghost" style={{ flex:1 }} onClick={cancelThisDate} disabled={busy}>{busy?'…':t('ยกเลิกวันที่ {d}',{d:dateLabel})}</button>
+      <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> {t('เช็คชื่อ')}</button>
     </>;
   }
 
   return (
-    <Drawer title={cat.label||'คาบเรียน'} sub={`${day?day.d:''} ${c.start}–${c.end} น.${c._makeup?' · ชดเชย':''}`} onClose={onClose} accent={cat.color||'var(--primary)'}
+    <Drawer title={cat.label?t(cat.label):t('คาบเรียน')} sub={`${day?t(day.d):''} ${c.start}–${c.end} ${t('น.')}${c._makeup?t(' · ชดเชย'):''}`} onClose={onClose} accent={cat.color||'var(--primary)'}
       footer={footer}>
       <div style={{ display:"flex", alignItems:"center", gap:13, padding:"4px 0 18px" }}>
         <div style={{ width:48, height:48, borderRadius:13, display:"grid", placeItems:"center", fontSize:24, background:cat.soft||'var(--primary-soft)' }}>{cat.icon||'🎵'}</div>
         <div style={{ display:'flex', gap:7, alignItems:'center', flexWrap:'wrap' }}>
           <CatBadge cat={c.cat}/>
-          {c._makeup && <span className="badge" style={{ background:'var(--primary)', color:'#fff', fontSize:11 }}>🔄 คาบชดเชย</span>}
-          {c._cancelled && <span className="badge" style={{ background:'var(--danger-soft)', color:'var(--danger)', fontSize:11 }}>ยกเลิกวันนี้</span>}
+          {c._makeup && <span className="badge" style={{ background:'var(--primary)', color:'#fff', fontSize:11 }}>{t('🔄 คาบชดเชย')}</span>}
+          {c._cancelled && <span className="badge" style={{ background:'var(--danger-soft)', color:'var(--danger)', fontSize:11 }}>{t('ยกเลิกวันนี้')}</span>}
         </div>
       </div>
       <div className="card" style={{ padding:"4px 16px", marginBottom:18 }}>
-        <div className="kv"><span className="k">นักเรียน</span><span className="v">{DATA.dispName(c.student)}</span></div>
-        <div className="kv"><span className="k">ครูผู้สอน</span><span className="v">{c.teacher}</span></div>
+        <div className="kv"><span className="k">{t('นักเรียน')}</span><span className="v">{DATA.dispName(c.student)}</span></div>
+        <div className="kv"><span className="k">{t('ครูผู้สอน')}</span><span className="v">{c.teacher}</span></div>
         {!c._makeup && (
-          <div className="kv"><span className="k">ห้องเรียน</span>
+          <div className="kv"><span className="k">{t('ห้องเรียน')}</span>
             <span className="v">
               {editRoom ? (
                 <span style={{ display:'inline-flex', gap:6, alignItems:'center', flexWrap:'wrap', justifyContent:'flex-end' }}>
-                  <input list="bm-room-list" value={roomVal} onChange={e=>setRoomVal(e.target.value)} placeholder="ชื่อห้อง" maxLength={60}
+                  <input list="bm-room-list" value={roomVal} onChange={e=>setRoomVal(e.target.value)} placeholder={t("ชื่อห้อง")} maxLength={60}
                     onKeyDown={e=>e.key==='Enter'&&saveRoom()} autoFocus
                     style={{ width:130, padding:'5px 9px', border:'1.5px solid var(--border)', borderRadius:8, fontSize:13.5 }}/>
                   <datalist id="bm-room-list">{(window.allRooms?allRooms():[]).map(rm=><option key={rm} value={rm}/>)}</datalist>
-                  <button className="btn btn-primary btn-sm" style={{ padding:'4px 11px', fontSize:12.5 }} disabled={roomBusy} onClick={saveRoom}>{roomBusy?'…':'บันทึก'}</button>
+                  <button className="btn btn-primary btn-sm" style={{ padding:'4px 11px', fontSize:12.5 }} disabled={roomBusy} onClick={saveRoom}>{roomBusy?'…':t('บันทึก')}</button>
                   <button className="btn btn-sm" style={{ padding:'4px 9px', fontSize:12.5 }} onClick={()=>{ setEditRoom(false); setRoomVal(c.room&&c.room!=='-'?c.room:''); }}>✕</button>
                 </span>
               ) : (
                 <span style={{ display:'inline-flex', gap:8, alignItems:'center' }}>
                   {c.room||'-'}
-                  <button className="btn btn-sm btn-ghost" style={{ padding:'3px 9px', fontSize:12 }} onClick={()=>setEditRoom(true)}>แก้</button>
+                  <button className="btn btn-sm btn-ghost" style={{ padding:'3px 9px', fontSize:12 }} onClick={()=>setEditRoom(true)}>{t('แก้')}</button>
                 </span>
               )}
             </span>
           </div>
         )}
-        <div className="kv"><span className="k">วันที่</span><span className="v">{dateLabel} · {c.start} – {c.end} น.</span></div>
+        <div className="kv"><span className="k">{t('วันที่')}</span><span className="v">{dateLabel} · {c.start} – {c.end} {t('น.')}</span></div>
       </div>
 
       {!c._makeup && !c._cancelled && (
         <div style={{ fontSize:12.5, color:'var(--text-3)', lineHeight:1.6, marginBottom:14 }}>
-          💡 "ยกเลิกวันที่ {dateLabel}" จะยกเลิกเฉพาะสัปดาห์นี้ (คาบประจำสัปดาห์อื่นยังอยู่) · ถ้าต้องการเลื่อนไปวันอื่น ให้ยกเลิกแล้วกด "+ ชดเชย" เพิ่มคาบใหม่
+          {t('💡 "ยกเลิกวันที่ {d}" จะยกเลิกเฉพาะสัปดาห์นี้ (คาบประจำสัปดาห์อื่นยังอยู่) · ถ้าต้องการเลื่อนไปวันอื่น ให้ยกเลิกแล้วกด "+ ชดเชย" เพิ่มคาบใหม่',{d:dateLabel})}
         </div>
       )}
 
       {!c._makeup && (
         <button className="btn btn-ghost btn-sm" style={{ color:'var(--danger)' }} onClick={handleCancel} disabled={delBusy}>
-          <Icon n="x" size={13}/> {delBusy?'กำลังลบ…':'ลบคาบนี้ถาวร (ทุกสัปดาห์)'}
+          <Icon n="x" size={13}/> {delBusy?t('กำลังลบ…'):t('ลบคาบนี้ถาวร (ทุกสัปดาห์)')}
         </button>
       )}
     </Drawer>
@@ -860,8 +884,8 @@ function MakeupDrawer({ onClose, onSave }){
 
   const save = async()=>{
     const stu = DATA.STUDENTS.find(s=>s.name===stuName);
-    if(!stu){ setErr("กรุณาเลือกนักเรียน"); return; }
-    if(!date){ setErr("กรุณาเลือกวันที่"); return; }
+    if(!stu){ setErr(t("กรุณาเลือกนักเรียน")); return; }
+    if(!date){ setErr(t("กรุณาเลือกวันที่")); return; }
     setBusy(true); setErr(null);
     const [h,m] = startTime.split(":").map(Number);
     const start_min = h*60+(m||0);
@@ -872,56 +896,56 @@ function MakeupDrawer({ onClose, onSave }){
           teacher_id:tc?._dbId??tc?.id??null, category:cat, start_min, end_min:start_min+Number(dur) });
       }
       onSave();
-    }catch(e){ setErr(e.message||"บันทึกไม่สำเร็จ"); setBusy(false); }
+    }catch(e){ setErr(e.message||t("บันทึกไม่สำเร็จ")); setBusy(false); }
   };
 
-  const durLabel = { 30:'30 นาที', 60:'1 ชั่วโมง', 90:'1.5 ชั่วโมง', 120:'2 ชั่วโมง' }[Number(dur)]||dur+' นาที';
+  const durLabel = { 30:t('30 นาที'), 60:t('1 ชั่วโมง'), 90:t('1.5 ชั่วโมง'), 120:t('2 ชั่วโมง') }[Number(dur)]||t('{n} นาที',{n:dur});
   return (
-    <Drawer title="เพิ่มคาบเรียนชดเชย" sub={`คาบครั้งเดียว · ${durLabel}`} onClose={onClose} accent="var(--primary)"
+    <Drawer title={t("เพิ่มคาบเรียนชดเชย")} sub={`${t('คาบครั้งเดียว')} · ${durLabel}`} onClose={onClose} accent="var(--primary)"
       footer={<>
-        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>ยกเลิก</button>
+        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>{t('ยกเลิก')}</button>
         <button className="btn btn-primary" style={{flex:1}} onClick={save} disabled={busy||!stuName||!date}>
-          {busy?'กำลังบันทึก…':<><Icon n="check" size={16}/> เพิ่มคาบชดเชย</>}
+          {busy?t('กำลังบันทึก…'):<><Icon n="check" size={16}/> {t('เพิ่มคาบชดเชย')}</>}
         </button>
       </>}>
       {err && <div style={{background:'var(--danger-soft)',color:'var(--danger)',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{err}</div>}
-      <div className="field"><label>นักเรียน</label>
+      <div className="field"><label>{t('นักเรียน')}</label>
         <select value={stuName} onChange={e=>{ setStuName(e.target.value); const s=DATA.STUDENTS.find(x=>x.name===e.target.value); if(s&&s.cats&&s.cats[0]) setCat(s.cats[0]); }}>
           {DATA.STUDENTS.map(s=><option key={s.id} value={s.name}>{DATA.dispName(s)}</option>)}
-          {!DATA.STUDENTS.length && <option value="">— ยังไม่มีนักเรียน —</option>}
+          {!DATA.STUDENTS.length && <option value="">{t('— ยังไม่มีนักเรียน —')}</option>}
         </select>
       </div>
-      <div className="field"><label>ประเภทคลาส</label>
+      <div className="field"><label>{t('ประเภทคลาส')}</label>
         <div className="tag-filter">
           {Object.values(DATA.CATS).map(c=>(
             <button key={c.key} className={"chip"+(cat===c.key?" active":"")} onClick={()=>{setCat(c.key);setTeacher("");}}>
-              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {c.label}
+              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {t(c.label)}
             </button>
           ))}
         </div>
       </div>
-      <div className="field"><label>ครูผู้สอน</label>
+      <div className="field"><label>{t('ครูผู้สอน')}</label>
         <select value={teacherNick||firstTeacher} onChange={e=>setTeacher(e.target.value)}>
-          {catTeachers.map(t=><option key={t.id} value={t.nick}>{t.nick}</option>)}
-          {!catTeachers.length && <option value="">— ยังไม่มีครู —</option>}
+          {catTeachers.map(tc=><option key={tc.id} value={tc.nick}>{tc.nick}</option>)}
+          {!catTeachers.length && <option value="">{t('— ยังไม่มีครู —')}</option>}
         </select>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>วันที่</label>
+        <div className="field" style={{flex:1}}><label>{t('วันที่')}</label>
           <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
         </div>
-        <div className="field" style={{flex:1}}><label>เวลาเริ่ม</label>
+        <div className="field" style={{flex:1}}><label>{t('เวลาเริ่ม')}</label>
           <select value={startTime} onChange={e=>setStart(e.target.value)}>
-            {DATA.SLOT_TIMES.map((t,i)=><option key={i} value={t}>{t} น.</option>)}
+            {DATA.SLOT_TIMES.map((tm,i)=><option key={i} value={tm}>{tm} {t('น.')}</option>)}
           </select>
         </div>
       </div>
-      <div className="field"><label>ระยะเวลา</label>
+      <div className="field"><label>{t('ระยะเวลา')}</label>
         <select value={dur} onChange={e=>setDur(e.target.value)}>
-          <option value="30">30 นาที</option>
-          <option value="60">1 ชั่วโมง</option>
-          <option value="90">1.5 ชั่วโมง</option>
-          <option value="120">2 ชั่วโมง</option>
+          <option value="30">{t('30 นาที')}</option>
+          <option value="60">{t('1 ชั่วโมง')}</option>
+          <option value="90">{t('1.5 ชั่วโมง')}</option>
+          <option value="120">{t('2 ชั่วโมง')}</option>
         </select>
       </div>
     </Drawer>
@@ -941,15 +965,18 @@ function EventsDrawer({ onClose, showToast }){
   const [err,setErr]     = useState(null);
   const [, force]        = useState(0);            // re-render after add/delete
 
+  const _isEN = getLang()==='en';
   const _thaiMons = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-  const dLabel = (s)=>{ if(!s) return ''; const p=s.split('-'); return `${+p[2]} ${_thaiMons[+p[1]-1]} ${+p[0]+543}`; };
+  const _enMons   = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  const _mons = _isEN ? _enMons : _thaiMons;
+  const dLabel = (s)=>{ if(!s) return ''; const p=s.split('-'); return `${+p[2]} ${_mons[+p[1]-1]} ${_isEN?+p[0]:+p[0]+543}`; };
 
   const events = (DATA.EVENTS||[]).slice().sort((a,b)=> a.date.localeCompare(b.date));
 
   const add = async()=>{
-    if(!title.trim()){ setErr('กรุณาใส่ชื่อ'+(type==='holiday'?'วันหยุด':'อีเว้นท์')); return; }
-    if(!date){ setErr('กรุณาเลือกวันที่'); return; }
-    if(multi && endDate && endDate < date){ setErr('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม'); return; }
+    if(!title.trim()){ setErr(type==='holiday'?t('กรุณาใส่ชื่อวันหยุด'):t('กรุณาใส่ชื่ออีเว้นท์')); return; }
+    if(!date){ setErr(t('กรุณาเลือกวันที่')); return; }
+    if(multi && endDate && endDate < date){ setErr(t('วันสิ้นสุดต้องไม่ก่อนวันเริ่ม')); return; }
     setBusy(true); setErr(null);
     const payload = { type, title:title.trim(), date, end_date: (multi&&endDate)?endDate:null, note:note.trim()||null };
     try{
@@ -957,8 +984,8 @@ function EventsDrawer({ onClose, showToast }){
       else { (DATA.EVENTS=DATA.EVENTS||[]).push({ id:Date.now(), _dbId:null, ...payload }); if(window.bumpData) bumpData(); }
       setTitle(''); setNote(''); setMulti(false); setEnd('');
       force(v=>v+1);
-      showToast((type==='holiday'?'เพิ่มวันหยุด':'เพิ่มอีเว้นท์')+'แล้ว ✓');
-    }catch(e){ setErr(e.message||'บันทึกไม่สำเร็จ'); }
+      showToast(type==='holiday'?t('เพิ่มวันหยุดแล้ว ✓'):t('เพิ่มอีเว้นท์แล้ว ✓'));
+    }catch(e){ setErr(e.message||t('บันทึกไม่สำเร็จ')); }
     setBusy(false);
   };
   const remove = async(ev)=>{
@@ -966,51 +993,51 @@ function EventsDrawer({ onClose, showToast }){
       if(DATA.deleteEvent && ev._dbId!=null){ await DATA.deleteEvent(ev._dbId); }
       else { DATA.EVENTS = (DATA.EVENTS||[]).filter(x=>x!==ev); if(window.bumpData) bumpData(); }
       force(v=>v+1);
-      showToast('ลบแล้ว');
-    }catch(e){ showToast('ลบไม่สำเร็จ'); }
+      showToast(t('ลบแล้ว'));
+    }catch(e){ showToast(t('ลบไม่สำเร็จ')); }
   };
 
   return (
-    <Drawer title="อีเว้นท์ & วันหยุด" sub="ทำเครื่องหมายบนตารางเรียน — วันหยุดจะไฮไลต์ทั้งวัน (คาบเรียนยังอยู่ ไม่ถูกลบ)" onClose={onClose} accent="#f59e0b"
+    <Drawer title={t("อีเว้นท์ & วันหยุด")} sub={t("ทำเครื่องหมายบนตารางเรียน — วันหยุดจะไฮไลต์ทั้งวัน (คาบเรียนยังอยู่ ไม่ถูกลบ)")} onClose={onClose} accent="#f59e0b"
       footer={<>
-        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>ปิด</button>
+        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>{t('ปิด')}</button>
         <button className="btn btn-primary" style={{flex:1}} onClick={add} disabled={busy||!title.trim()||!date}>
-          {busy?'กำลังบันทึก…':<><Icon n="plus" size={16}/> เพิ่ม</>}
+          {busy?t('กำลังบันทึก…'):<><Icon n="plus" size={16}/> {t('เพิ่ม')}</>}
         </button>
       </>}>
       {err && <div style={{background:'var(--danger-soft)',color:'var(--danger)',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{err}</div>}
-      <div className="field"><label>ประเภท</label>
+      <div className="field"><label>{t('ประเภท')}</label>
         <div className="tag-filter">
-          <button className={"chip"+(type==='event'?" active":"")} onClick={()=>setType('event')}>🎉 อีเว้นท์</button>
-          <button className={"chip"+(type==='holiday'?" active":"")} onClick={()=>setType('holiday')}>🏖️ วันหยุด</button>
+          <button className={"chip"+(type==='event'?" active":"")} onClick={()=>setType('event')}>🎉 {t('อีเว้นท์')}</button>
+          <button className={"chip"+(type==='holiday'?" active":"")} onClick={()=>setType('holiday')}>🏖️ {t('วันหยุด')}</button>
         </div>
       </div>
-      <div className="field"><label>ชื่อ{type==='holiday'?'วันหยุด':'อีเว้นท์'}</label>
+      <div className="field"><label>{type==='holiday'?t('ชื่อวันหยุด'):t('ชื่ออีเว้นท์')}</label>
         <input value={title} maxLength={120} onChange={e=>setTitle(e.target.value)}
-          placeholder={type==='holiday'?'เช่น วันสงกรานต์ / ปิดเทอม':'เช่น คอนเสิร์ตนักเรียน / ประชุมผู้ปกครอง'}
+          placeholder={type==='holiday'?t('เช่น วันสงกรานต์ / ปิดเทอม'):t('เช่น คอนเสิร์ตนักเรียน / ประชุมผู้ปกครอง')}
           onKeyDown={e=>e.key==='Enter'&&add()}/>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>{multi?'วันเริ่ม':'วันที่'}</label>
+        <div className="field" style={{flex:1}}><label>{multi?t('วันเริ่ม'):t('วันที่')}</label>
           <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
         </div>
         {multi && (
-          <div className="field" style={{flex:1}}><label>วันสิ้นสุด</label>
+          <div className="field" style={{flex:1}}><label>{t('วันสิ้นสุด')}</label>
             <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/>
           </div>
         )}
       </div>
       <label style={{display:'flex',alignItems:'center',gap:8,fontSize:13,color:'var(--text-2)',cursor:'pointer',marginBottom:6}}>
         <input type="checkbox" checked={multi} onChange={e=>{ setMulti(e.target.checked); if(!e.target.checked) setEnd(''); else if(!endDate) setEnd(date); }}/>
-        หลายวัน (เช่น ปิดเทอม / ทริป)
+        {t('หลายวัน (เช่น ปิดเทอม / ทริป)')}
       </label>
-      <div className="field"><label>หมายเหตุ (ไม่บังคับ)</label>
-        <input value={note} maxLength={500} onChange={e=>setNote(e.target.value)} placeholder="รายละเอียดเพิ่มเติม"/>
+      <div className="field"><label>{t('หมายเหตุ (ไม่บังคับ)')}</label>
+        <input value={note} maxLength={500} onChange={e=>setNote(e.target.value)} placeholder={t("รายละเอียดเพิ่มเติม")}/>
       </div>
 
       <div style={{ marginTop:18, borderTop:'1px solid var(--border)', paddingTop:14 }}>
-        <div style={{ fontSize:12.5, fontWeight:700, color:'var(--text-3)', marginBottom:10 }}>รายการที่มี ({events.length})</div>
-        {events.length===0 && <div style={{ fontSize:13, color:'var(--text-3)', padding:'8px 0' }}>ยังไม่มีอีเว้นท์หรือวันหยุด</div>}
+        <div style={{ fontSize:12.5, fontWeight:700, color:'var(--text-3)', marginBottom:10 }}>{t('รายการที่มี ({n})',{n:events.length})}</div>
+        {events.length===0 && <div style={{ fontSize:13, color:'var(--text-3)', padding:'8px 0' }}>{t('ยังไม่มีอีเว้นท์หรือวันหยุด')}</div>}
         <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
           {events.map((ev)=>(
             <div key={ev.id} style={{ display:'flex', alignItems:'center', gap:10, padding:'9px 11px', borderRadius:10, border:'1px solid var(--border)',
@@ -1020,7 +1047,7 @@ function EventsDrawer({ onClose, showToast }){
                 <div style={{ fontWeight:600, fontSize:13.5, whiteSpace:'nowrap', overflow:'hidden', textOverflow:'ellipsis' }}>{ev.title}</div>
                 <div style={{ fontSize:11.5, color:'var(--text-3)' }}>{dLabel(ev.date)}{ev.end_date?(' – '+dLabel(ev.end_date)):''}{ev.note?(' · '+ev.note):''}</div>
               </div>
-              <button className="btn btn-sm btn-ghost" style={{ color:'var(--danger)', padding:'4px 9px' }} onClick={()=>remove(ev)} title="ลบ"><Icon n="x" size={13}/></button>
+              <button className="btn btn-sm btn-ghost" style={{ color:'var(--danger)', padding:'4px 9px' }} onClick={()=>remove(ev)} title={t("ลบ")}><Icon n="x" size={13}/></button>
             </div>
           ))}
         </div>
@@ -1058,10 +1085,10 @@ function LeaveRequestDrawer({ onClose, showToast }){
   const blocked = scopeOwn && !selfTeacherId;
 
   const submit = async()=>{
-    if(blocked){ setErr('บัญชีนี้ยังไม่ได้เชื่อมกับข้อมูลครู ติดต่อผู้ดูแลระบบ'); return; }
-    if(!scopeOwn && !teacherId){ setErr('กรุณาเลือกครู'); return; }
-    if(!date){ setErr('กรุณาเลือกวันที่ลา'); return; }
-    if(multi && endDate && endDate < date){ setErr('วันสิ้นสุดต้องไม่อยู่ก่อนวันเริ่ม'); return; }
+    if(blocked){ setErr(t('บัญชีนี้ยังไม่ได้เชื่อมกับข้อมูลครู ติดต่อผู้ดูแลระบบ')); return; }
+    if(!scopeOwn && !teacherId){ setErr(t('กรุณาเลือกครู')); return; }
+    if(!date){ setErr(t('กรุณาเลือกวันที่ลา')); return; }
+    if(multi && endDate && endDate < date){ setErr(t('วันสิ้นสุดต้องไม่อยู่ก่อนวันเริ่ม')); return; }
     setBusy(true); setErr(null);
     const payload = {
       start_date: date,
@@ -1072,59 +1099,59 @@ function LeaveRequestDrawer({ onClose, showToast }){
     if(!scopeOwn) payload.teacher_id = teacherId; // server forces self for scoped teachers
     try{
       await window.API.createLeave(payload);
-      showToast(scopeOwn ? 'ส่งคำขอลาแล้ว รอผู้ดูแลอนุมัติ ✓' : 'บันทึกการลาแล้ว รออนุมัติ ✓');
+      showToast(scopeOwn ? t('ส่งคำขอลาแล้ว รอผู้ดูแลอนุมัติ ✓') : t('บันทึกการลาแล้ว รออนุมัติ ✓'));
       onClose();
-    }catch(e){ setErr(e.message||'ส่งคำขอไม่สำเร็จ'); setBusy(false); }
+    }catch(e){ setErr(e.message||t('ส่งคำขอไม่สำเร็จ')); setBusy(false); }
   };
 
   return (
-    <Drawer title="แจ้งลา (ครู)" sub="ส่งคำขอลาให้ผู้ดูแลอนุมัติ — เมื่ออนุมัติ ระบบจะงดคาบในวันนั้นและแจ้งผู้ปกครองให้อัตโนมัติ" onClose={onClose} accent="#0ea5e9"
+    <Drawer title={t("แจ้งลา (ครู)")} sub={t("ส่งคำขอลาให้ผู้ดูแลอนุมัติ — เมื่ออนุมัติ ระบบจะงดคาบในวันนั้นและแจ้งผู้ปกครองให้อัตโนมัติ")} onClose={onClose} accent="#0ea5e9"
       footer={<>
-        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>ยกเลิก</button>
+        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>{t('ยกเลิก')}</button>
         <button className="btn btn-primary" style={{flex:1}} onClick={submit} disabled={busy||blocked||!date||(!scopeOwn&&!teacherId)}>
-          {busy?'กำลังส่ง…':<><Icon n="check" size={16}/> ส่งคำขอลา</>}
+          {busy?t('กำลังส่ง…'):<><Icon n="check" size={16}/> {t('ส่งคำขอลา')}</>}
         </button>
       </>}>
       {err && <div style={{background:'var(--danger-soft)',color:'var(--danger)',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{err}</div>}
-      {blocked && <div style={{background:'#fffbeb',color:'#b45309',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>บัญชีของคุณยังไม่ได้เชื่อมกับข้อมูลครู กรุณาให้ผู้ดูแลผูกบัญชีก่อน</div>}
+      {blocked && <div style={{background:'#fffbeb',color:'#b45309',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{t('บัญชีของคุณยังไม่ได้เชื่อมกับข้อมูลครู กรุณาให้ผู้ดูแลผูกบัญชีก่อน')}</div>}
 
-      <div className="field"><label>ครูที่ลา</label>
+      <div className="field"><label>{t('ครูที่ลา')}</label>
         {scopeOwn ? (
-          <input value={selfTeacher ? (selfTeacher.nick||selfTeacher.name) : 'คุณ'} disabled style={{ background:'var(--surface-2)', color:'var(--text-2)' }}/>
+          <input value={selfTeacher ? (selfTeacher.nick||selfTeacher.name) : t('คุณ')} disabled style={{ background:'var(--surface-2)', color:'var(--text-2)' }}/>
         ) : (
           <select value={teacherId} onChange={e=>setTeacherId(Number(e.target.value)||'')}>
-            {DATA.TEACHERS.map(t=><option key={t.id} value={t._dbId??t.id}>{t.nick||t.name}</option>)}
-            {!DATA.TEACHERS.length && <option value="">— ยังไม่มีครู —</option>}
+            {DATA.TEACHERS.map(tc=><option key={tc.id} value={tc._dbId??tc.id}>{tc.nick||tc.name}</option>)}
+            {!DATA.TEACHERS.length && <option value="">{t('— ยังไม่มีครู —')}</option>}
           </select>
         )}
       </div>
 
-      <div className="field"><label>ประเภทการลา</label>
+      <div className="field"><label>{t('ประเภทการลา')}</label>
         <div className="tag-filter">
           {LEAVE_TYPES.map(lt=>(
-            <button key={lt.key} className={"chip"+(type===lt.key?" active":"")} onClick={()=>setType(lt.key)}>{lt.icon} {lt.label}</button>
+            <button key={lt.key} className={"chip"+(type===lt.key?" active":"")} onClick={()=>setType(lt.key)}>{lt.icon} {t(lt.label)}</button>
           ))}
         </div>
       </div>
 
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>{multi?'วันเริ่มลา':'วันที่ลา'}</label>
+        <div className="field" style={{flex:1}}><label>{multi?t('วันเริ่มลา'):t('วันที่ลา')}</label>
           <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
         </div>
         {multi && (
-          <div className="field" style={{flex:1}}><label>ถึงวันที่</label>
+          <div className="field" style={{flex:1}}><label>{t('ถึงวันที่')}</label>
             <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/>
           </div>
         )}
       </div>
       <label style={{display:'flex',alignItems:'center',gap:8,fontSize:13,color:'var(--text-2)',cursor:'pointer',marginBottom:6}}>
         <input type="checkbox" checked={multi} onChange={e=>{ setMulti(e.target.checked); if(!e.target.checked) setEnd(''); else if(!endDate) setEnd(date); }}/>
-        ลาหลายวัน
+        {t('ลาหลายวัน')}
       </label>
 
-      <div className="field"><label>เหตุผล (ไม่บังคับ)</label>
+      <div className="field"><label>{t('เหตุผล (ไม่บังคับ)')}</label>
         <textarea value={reason} maxLength={500} rows={3} onChange={e=>setReason(e.target.value)}
-          placeholder="เช่น มีนัดหมอ / ติดธุระครอบครัว" style={{ resize:'vertical' }}/>
+          placeholder={t("เช่น มีนัดหมอ / ติดธุระครอบครัว")} style={{ resize:'vertical' }}/>
       </div>
     </Drawer>
   );
@@ -1152,7 +1179,7 @@ function BookableSessionsManager({ onClose, showToast }){
 
   const load = async()=>{
     try{ const rows = await window.API.bookableSessions(); setSessions(rows||[]); }
-    catch(e){ setErr(e.message||'โหลดไม่สำเร็จ'); setSessions([]); }
+    catch(e){ setErr(e.message||t('โหลดไม่สำเร็จ')); setSessions([]); }
   };
   useEffect(()=>{ load(); },[]);
 
@@ -1160,58 +1187,60 @@ function BookableSessionsManager({ onClose, showToast }){
     if(expand===id){ setExpand(null); return; }
     setExpand(id); setBkLoading(true); setBookings([]);
     try{ const rows = await window.API.sessionBookings(id); setBookings(rows||[]); }
-    catch(e){ showToast('โหลดรายชื่อไม่สำเร็จ'); }
+    catch(e){ showToast(t('โหลดรายชื่อไม่สำเร็จ')); }
     setBkLoading(false);
   };
   const setBkStatus = async(bid, status)=>{
     try{ await window.API.patchBooking(bid, { status }); setBookings(bs=>bs.map(b=>b.id===bid?{...b,status}:b)); }
-    catch(e){ showToast('อัปเดตไม่สำเร็จ'); }
+    catch(e){ showToast(t('อัปเดตไม่สำเร็จ')); }
   };
   const toggleStatus = async(s)=>{
     const next = s.status==='open' ? 'closed' : 'open';
     try{ await window.API.patchSession(s.id, { status:next }); load(); }
-    catch(e){ showToast('อัปเดตไม่สำเร็จ'); }
+    catch(e){ showToast(t('อัปเดตไม่สำเร็จ')); }
   };
   const del = async(s)=>{
-    if(!confirm('ลบคลาสนี้? การจองทั้งหมดจะถูกลบด้วย')) return;
-    try{ await window.API.deleteSession(s.id); load(); showToast('ลบแล้ว'); }
-    catch(e){ showToast('ลบไม่สำเร็จ'); }
+    if(!confirm(t('ลบคลาสนี้? การจองทั้งหมดจะถูกลบด้วย'))) return;
+    try{ await window.API.deleteSession(s.id); load(); showToast(t('ลบแล้ว')); }
+    catch(e){ showToast(t('ลบไม่สำเร็จ')); }
   };
   const copyLink = ()=>{
-    if(!pubLink){ showToast('ยังไม่ได้ตั้ง slug ของโรงเรียน'); return; }
-    try{ navigator.clipboard.writeText(pubLink); showToast('คัดลอกลิงก์แล้ว ✓'); }
+    if(!pubLink){ showToast(t('ยังไม่ได้ตั้ง slug ของโรงเรียน')); return; }
+    try{ navigator.clipboard.writeText(pubLink); showToast(t('คัดลอกลิงก์แล้ว ✓')); }
     catch(e){ showToast(pubLink); }
   };
 
-  const fmtDate = (iso)=>{ const M=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-    const p=String(iso||'').split('-'); return p.length===3 ? (parseInt(p[2])+' '+M[parseInt(p[1])-1]) : iso; };
+  const _mons = getLang()==='en'
+    ? ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
+    : ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+  const fmtDate = (iso)=>{ const p=String(iso||'').split('-'); return p.length===3 ? (parseInt(p[2])+' '+_mons[parseInt(p[1])-1]) : iso; };
 
   return (
-    <Drawer title="จองออนไลน์ (Self-service)" sub="เปิดคลาสให้ผู้ปกครอง/นักเรียนจองเอง" onClose={onClose} accent="var(--primary)"
+    <Drawer title={t("จองออนไลน์ (Self-service)")} sub={t("เปิดคลาสให้ผู้ปกครอง/นักเรียนจองเอง")} onClose={onClose} accent="var(--primary)"
       footer={tab==='list'
-        ? <button className="btn btn-primary" style={{flex:1}} onClick={()=>{ setErr(null); setTab('create'); }}><Icon n="plus" size={16}/> เปิดคลาสใหม่ให้จอง</button>
-        : <button className="btn btn-ghost" style={{flex:1}} onClick={()=>setTab('list')}>← กลับไปรายการ</button>}>
+        ? <button className="btn btn-primary" style={{flex:1}} onClick={()=>{ setErr(null); setTab('create'); }}><Icon n="plus" size={16}/> {t('เปิดคลาสใหม่ให้จอง')}</button>
+        : <button className="btn btn-ghost" style={{flex:1}} onClick={()=>setTab('list')}>{t('← กลับไปรายการ')}</button>}>
 
       {pubLink && (
         <div style={{ background:'var(--surface-2)', borderRadius:10, padding:'11px 13px', marginBottom:14, fontSize:12.5 }}>
-          <div style={{ color:'var(--text-3)', marginBottom:5 }}>🔗 ลิงก์จองสำหรับคนนอก (แชร์ได้เลย)</div>
+          <div style={{ color:'var(--text-3)', marginBottom:5 }}>{t('🔗 ลิงก์จองสำหรับคนนอก (แชร์ได้เลย)')}</div>
           <div style={{ display:'flex', gap:8, alignItems:'center' }}>
             <code style={{ flex:1, fontSize:11.5, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{pubLink}</code>
-            <button className="btn btn-ghost btn-sm" onClick={copyLink}>คัดลอก</button>
+            <button className="btn btn-ghost btn-sm" onClick={copyLink}>{t('คัดลอก')}</button>
           </div>
-          <div style={{ color:'var(--text-3)', marginTop:6, fontSize:11.5 }}>นักเรียนปัจจุบันจองผ่านลิงก์ส่วนตัวในหน้า "ผู้ปกครอง" ได้เลย</div>
+          <div style={{ color:'var(--text-3)', marginTop:6, fontSize:11.5 }}>{t('นักเรียนปัจจุบันจองผ่านลิงก์ส่วนตัวในหน้า "ผู้ปกครอง" ได้เลย')}</div>
         </div>
       )}
 
       {err && <div style={{background:'var(--danger-soft)',color:'var(--danger)',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{err}</div>}
 
       {tab==='create'
-        ? <SessionCreateForm onCreated={()=>{ setTab('list'); load(); showToast('เปิดคลาสให้จองแล้ว ✓'); }} onErr={setErr}/>
+        ? <SessionCreateForm onCreated={()=>{ setTab('list'); load(); showToast(t('เปิดคลาสให้จองแล้ว ✓')); }} onErr={setErr}/>
         : sessions===null
-          ? <div style={{ textAlign:'center', color:'var(--text-3)', padding:30 }}>กำลังโหลด…</div>
+          ? <div style={{ textAlign:'center', color:'var(--text-3)', padding:30 }}>{t('กำลังโหลด…')}</div>
           : !sessions.length
             ? <div style={{ textAlign:'center', color:'var(--text-3)', padding:'30px 10px' }}>
-                <div style={{ fontSize:40, marginBottom:8 }}>📅</div>ยังไม่มีคลาสที่เปิดให้จอง<br/>กด "เปิดคลาสใหม่ให้จอง" เพื่อเริ่ม
+                <div style={{ fontSize:40, marginBottom:8 }}>📅</div>{t('ยังไม่มีคลาสที่เปิดให้จอง')}<br/>{t('กด "เปิดคลาสใหม่ให้จอง" เพื่อเริ่ม')}
               </div>
             : <div style={{ display:'flex', flexDirection:'column', gap:10 }}>
                 {sessions.map(s=>{
@@ -1221,38 +1250,38 @@ function BookableSessionsManager({ onClose, showToast }){
                     <div key={s.id} style={{ border:'1px solid var(--border)', borderRadius:12, padding:'12px 13px', opacity:closed?0.6:1 }}>
                       <div style={{ display:'flex', justifyContent:'space-between', alignItems:'flex-start', gap:8 }}>
                         <div>
-                          <div style={{ fontSize:11.5, color:'var(--text-3)', marginBottom:2 }}>{km.icon} {km.label} · {OPEN_LABEL[s.open_to]||s.open_to}</div>
-                          <div style={{ fontWeight:600, fontSize:14.5 }}>{s.title||km.label}{s.category?' · '+((DATA.CATS[s.category]||{}).label||s.category):''}</div>
+                          <div style={{ fontSize:11.5, color:'var(--text-3)', marginBottom:2 }}>{km.icon} {t(km.label)} · {t(OPEN_LABEL[s.open_to]||s.open_to)}</div>
+                          <div style={{ fontWeight:600, fontSize:14.5 }}>{s.title||t(km.label)}{s.category?' · '+t((DATA.CATS[s.category]||{}).label||s.category):''}</div>
                           <div style={{ fontSize:12.5, color:'var(--text-2)', marginTop:3 }}>
-                            📅 {fmtDate(s.date)} · 🕐 {s.start}–{s.end} น.{s.teacher_name?' · 👩‍🏫 '+s.teacher_name:''}{s.fee!=null?' · 💰 '+Number(s.fee).toLocaleString()+'฿':''}
+                            📅 {fmtDate(s.date)} · 🕐 {s.start}–{s.end} {t('น.')}{s.teacher_name?' · 👩‍🏫 '+s.teacher_name:''}{s.fee!=null?' · 💰 '+Number(s.fee).toLocaleString()+'฿':''}
                           </div>
                         </div>
                         <div style={{ textAlign:'right', whiteSpace:'nowrap' }}>
                           <div style={{ fontWeight:700, fontSize:15, color:s.seats_left<=0?'var(--danger)':'var(--primary)' }}>{s.booked}/{s.capacity}</div>
-                          <div style={{ fontSize:11, color:'var(--text-3)' }}>จองแล้ว</div>
+                          <div style={{ fontSize:11, color:'var(--text-3)' }}>{t('จองแล้ว')}</div>
                         </div>
                       </div>
                       <div style={{ display:'flex', gap:6, marginTop:10, flexWrap:'wrap' }}>
-                        <button className="btn btn-ghost btn-sm" onClick={()=>openBookings(s.id)}>{expand===s.id?'ซ่อนรายชื่อ':'ดูรายชื่อ ('+s.booked+')'}</button>
-                        <button className="btn btn-ghost btn-sm" onClick={()=>toggleStatus(s)}>{closed?'เปิดรับจอง':'ปิดรับจอง'}</button>
-                        <button className="btn btn-ghost btn-sm" style={{ color:'var(--danger)' }} onClick={()=>del(s)}>ลบ</button>
+                        <button className="btn btn-ghost btn-sm" onClick={()=>openBookings(s.id)}>{expand===s.id?t('ซ่อนรายชื่อ'):t('ดูรายชื่อ ({n})',{n:s.booked})}</button>
+                        <button className="btn btn-ghost btn-sm" onClick={()=>toggleStatus(s)}>{closed?t('เปิดรับจอง'):t('ปิดรับจอง')}</button>
+                        <button className="btn btn-ghost btn-sm" style={{ color:'var(--danger)' }} onClick={()=>del(s)}>{t('ลบ')}</button>
                       </div>
                       {expand===s.id && (
                         <div style={{ marginTop:10, borderTop:'1px dashed var(--border)', paddingTop:10 }}>
-                          {bkLoading ? <div style={{ color:'var(--text-3)', fontSize:13 }}>กำลังโหลด…</div>
-                            : !bookings.length ? <div style={{ color:'var(--text-3)', fontSize:13 }}>ยังไม่มีคนจอง</div>
+                          {bkLoading ? <div style={{ color:'var(--text-3)', fontSize:13 }}>{t('กำลังโหลด…')}</div>
+                            : !bookings.length ? <div style={{ color:'var(--text-3)', fontSize:13 }}>{t('ยังไม่มีคนจอง')}</div>
                             : bookings.map(b=>(
                                 <div key={b.id} style={{ display:'flex', justifyContent:'space-between', alignItems:'center', gap:8, padding:'6px 0', fontSize:13 }}>
                                   <div>
                                     <span style={{ fontWeight:600 }}>{b.name}</span>{b.nickname?' ('+b.nickname+')':''}
-                                    {b.is_prospect && <span style={{ fontSize:11, color:'var(--warning)', marginLeft:5 }}>สมัครใหม่</span>}
+                                    {b.is_prospect && <span style={{ fontSize:11, color:'var(--warning)', marginLeft:5 }}>{t('สมัครใหม่')}</span>}
                                     {b.phone && <div style={{ fontSize:11.5, color:'var(--text-3)' }}>📞 {b.phone}{b.line?' · '+b.line:''}</div>}
-                                    {b.status!=='booked' && <span style={{ fontSize:11, color:'var(--text-3)', marginLeft:2 }}>· {({cancelled:'ยกเลิก',attended:'มาเรียน',no_show:'ไม่มา'})[b.status]||b.status}</span>}
+                                    {b.status!=='booked' && <span style={{ fontSize:11, color:'var(--text-3)', marginLeft:2 }}>· {({cancelled:t('ยกเลิก'),attended:t('มาเรียน'),no_show:t('ไม่มา')})[b.status]||b.status}</span>}
                                   </div>
                                   <div style={{ display:'flex', gap:4 }}>
-                                    <button className="btn btn-ghost btn-sm" title="มาเรียน" onClick={()=>setBkStatus(b.id,'attended')}>✓</button>
-                                    <button className="btn btn-ghost btn-sm" title="ไม่มา" onClick={()=>setBkStatus(b.id,'no_show')}>✕</button>
-                                    <button className="btn btn-ghost btn-sm" title="ยกเลิก" onClick={()=>setBkStatus(b.id,'cancelled')}>🗑</button>
+                                    <button className="btn btn-ghost btn-sm" title={t("มาเรียน")} onClick={()=>setBkStatus(b.id,'attended')}>✓</button>
+                                    <button className="btn btn-ghost btn-sm" title={t("ไม่มา")} onClick={()=>setBkStatus(b.id,'no_show')}>✕</button>
+                                    <button className="btn btn-ghost btn-sm" title={t("ยกเลิก")} onClick={()=>setBkStatus(b.id,'cancelled')}>🗑</button>
                                   </div>
                                 </div>
                               ))}
@@ -1284,7 +1313,7 @@ function SessionCreateForm({ onCreated, onErr }){
   const catTeachers = DATA.TEACHERS.filter(t=>!cat||t.cats.includes(cat));
 
   const save = async()=>{
-    if(!date){ onErr('กรุณาเลือกวันที่'); return; }
+    if(!date){ onErr(t('กรุณาเลือกวันที่')); return; }
     setBusy(true); onErr(null);
     const [h,m] = startTime.split(':').map(Number);
     const start_min = h*60+(m||0);
@@ -1297,71 +1326,71 @@ function SessionCreateForm({ onCreated, onErr }){
         capacity:Number(capacity)||1, fee: fee!==''?Number(fee):null, open_to:openTo,
       });
       onCreated();
-    }catch(e){ onErr(e.message||'บันทึกไม่สำเร็จ'); setBusy(false); }
+    }catch(e){ onErr(e.message||t('บันทึกไม่สำเร็จ')); setBusy(false); }
   };
 
   return (
     <div>
-      <div className="field"><label>ประเภทการจอง</label>
+      <div className="field"><label>{t('ประเภทการจอง')}</label>
         <div className="tag-filter">
           {Object.keys(KIND_META).map(k=>(
-            <button key={k} className={"chip"+(kind===k?" active":"")} onClick={()=>pickKind(k)}>{KIND_META[k].icon} {KIND_META[k].label}</button>
+            <button key={k} className={"chip"+(kind===k?" active":"")} onClick={()=>pickKind(k)}>{KIND_META[k].icon} {t(KIND_META[k].label)}</button>
           ))}
         </div>
       </div>
-      <div className="field"><label>ชื่อคลาส (ไม่บังคับ)</label>
-        <input type="text" value={title} placeholder={KIND_META[kind].label} maxLength={80} onChange={e=>setTitle(e.target.value)}/>
+      <div className="field"><label>{t('ชื่อคลาส (ไม่บังคับ)')}</label>
+        <input type="text" value={title} placeholder={t(KIND_META[kind].label)} maxLength={80} onChange={e=>setTitle(e.target.value)}/>
       </div>
-      <div className="field"><label>วิชา</label>
+      <div className="field"><label>{t('วิชา')}</label>
         <div className="tag-filter">
           {Object.values(DATA.CATS).map(c=>(
             <button key={c.key} className={"chip"+(cat===c.key?" active":"")} onClick={()=>{setCat(c.key);setTeacher('');}}>
-              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {c.label}
+              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {t(c.label)}
             </button>
           ))}
         </div>
       </div>
-      <div className="field"><label>ครูผู้สอน (ไม่บังคับ)</label>
+      <div className="field"><label>{t('ครูผู้สอน (ไม่บังคับ)')}</label>
         <select value={teacherNick} onChange={e=>setTeacher(e.target.value)}>
-          <option value="">— ไม่ระบุ —</option>
-          {catTeachers.map(t=><option key={t.id} value={t.nick}>{t.nick}</option>)}
+          <option value="">{t('— ไม่ระบุ —')}</option>
+          {catTeachers.map(tc=><option key={tc.id} value={tc.nick}>{tc.nick}</option>)}
         </select>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>วันที่</label>
+        <div className="field" style={{flex:1}}><label>{t('วันที่')}</label>
           <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
         </div>
-        <div className="field" style={{flex:1}}><label>เวลาเริ่ม</label>
+        <div className="field" style={{flex:1}}><label>{t('เวลาเริ่ม')}</label>
           <select value={startTime} onChange={e=>setStart(e.target.value)}>
-            {DATA.SLOT_TIMES.map((t,i)=><option key={i} value={t}>{t} น.</option>)}
+            {DATA.SLOT_TIMES.map((tm,i)=><option key={i} value={tm}>{tm} {t('น.')}</option>)}
           </select>
         </div>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>ระยะเวลา</label>
+        <div className="field" style={{flex:1}}><label>{t('ระยะเวลา')}</label>
           <select value={dur} onChange={e=>setDur(e.target.value)}>
-            <option value="30">30 นาที</option><option value="60">1 ชั่วโมง</option>
-            <option value="90">1.5 ชั่วโมง</option><option value="120">2 ชั่วโมง</option>
+            <option value="30">{t('30 นาที')}</option><option value="60">{t('1 ชั่วโมง')}</option>
+            <option value="90">{t('1.5 ชั่วโมง')}</option><option value="120">{t('2 ชั่วโมง')}</option>
           </select>
         </div>
-        <div className="field" style={{flex:1}}><label>รับได้ (ที่นั่ง)</label>
+        <div className="field" style={{flex:1}}><label>{t('รับได้ (ที่นั่ง)')}</label>
           <input type="number" min="1" value={capacity} onChange={e=>setCap(e.target.value)}/>
         </div>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>ค่าเรียน (บาท, ไม่บังคับ)</label>
-          <input type="number" min="0" value={fee} placeholder="เช่น 300" onChange={e=>setFee(e.target.value)}/>
+        <div className="field" style={{flex:1}}><label>{t('ค่าเรียน (บาท, ไม่บังคับ)')}</label>
+          <input type="number" min="0" value={fee} placeholder={t("เช่น 300")} onChange={e=>setFee(e.target.value)}/>
         </div>
-        <div className="field" style={{flex:1}}><label>ใครจองได้</label>
+        <div className="field" style={{flex:1}}><label>{t('ใครจองได้')}</label>
           <select value={openTo} onChange={e=>setOpenTo(e.target.value)}>
-            <option value="existing">นักเรียนปัจจุบัน</option>
-            <option value="public">คนนอก (สมัครใหม่)</option>
-            <option value="both">ทุกคน</option>
+            <option value="existing">{t('นักเรียนปัจจุบัน')}</option>
+            <option value="public">{t('คนนอก (สมัครใหม่)')}</option>
+            <option value="both">{t('ทุกคน')}</option>
           </select>
         </div>
       </div>
       <button className="btn btn-primary" style={{width:'100%',marginTop:6}} onClick={save} disabled={busy||!date}>
-        {busy?'กำลังบันทึก…':<><Icon n="check" size={16}/> เปิดให้จอง</>}
+        {busy?t('กำลังบันทึก…'):<><Icon n="check" size={16}/> {t('เปิดให้จอง')}</>}
       </button>
     </div>
   );
@@ -1439,13 +1468,13 @@ function BookingDrawer({ slot, onClose, onSave }){
             await DATA.createInvoice({
               student_id: stu._dbId, amount: fee, status:'unpaid',
               payment_method:'cash',
-              note:'ค่าเรียนรายครั้ง — '+(DATA.CATS[cat]?.label||cat),
+              note:t('ค่าเรียนรายครั้ง — {c}',{c:(DATA.CATS[cat]?.label?t(DATA.CATS[cat].label):cat)}),
               _studentName: stuName,
             }).catch(console.warn);
           }
         }
         onSave();
-      }catch(e){ setErr(e.message||"บันทึกไม่สำเร็จ"); setBusy(false); }
+      }catch(e){ setErr(e.message||t("บันทึกไม่สำเร็จ")); setBusy(false); }
     } else {
       const todayDow=(new Date().getDay()+6)%7;
       if(day===todayDow){
@@ -1456,7 +1485,7 @@ function BookingDrawer({ slot, onClose, onSave }){
           _slotId:null,_studentDbIds:[],
           time:`${pad(sh)}:${pad(sm)}`,end:`${pad(eh)}:${pad(em)}`,
           cat,teacher:teacherNick||firstTeacher||'-',
-          student:group?`กลุ่ม (${members.length} คน)`:stuName,
+          student:group?t('กลุ่ม ({n} คน)',{n:members.length}):stuName,
           room:effRoom||'-',status:'next',
         });
       }
@@ -1465,52 +1494,52 @@ function BookingDrawer({ slot, onClose, onSave }){
   };
 
   const dayLabel = DATA.DAYS[day];
-  const durLabel = { 30:'30 นาที', 60:'1 ชั่วโมง', 90:'1.5 ชั่วโมง', 120:'2 ชั่วโมง' }[Number(dur)]||dur+' นาที';
+  const durLabel = { 30:t('30 นาที'), 60:t('1 ชั่วโมง'), 90:t('1.5 ชั่วโมง'), 120:t('2 ชั่วโมง') }[Number(dur)]||t('{n} นาที',{n:dur});
   return (
-    <Drawer title="จองคาบเรียนใหม่" sub={dayLabel?`${dayLabel.d} ${startTime} น. · ${durLabel}`:"เลือกรายละเอียด"} onClose={onClose} accent="var(--primary)"
+    <Drawer title={t("จองคาบเรียนใหม่")} sub={dayLabel?`${t(dayLabel.d)} ${startTime} ${t('น.')} · ${durLabel}`:t("เลือกรายละเอียด")} onClose={onClose} accent="var(--primary)"
       footer={<>
-        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>ยกเลิก</button>
+        <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>{t('ยกเลิก')}</button>
         <button className="btn btn-primary" style={{flex:1}} onClick={save}
           disabled={busy||(!group&&!stuName)||(group&&!members.length)}>
-          {busy ? 'กำลังบันทึก…' : <><Icon n="check" size={17}/> ยืนยันการจอง</>}
+          {busy ? t('กำลังบันทึก…') : <><Icon n="check" size={17}/> {t('ยืนยันการจอง')}</>}
         </button>
       </>}>
       {err && <div style={{background:'var(--danger-soft)',color:'var(--danger)',borderRadius:8,padding:'9px 13px',fontSize:13,marginBottom:12}}>{err}</div>}
       <div className="field">
-        <label>ประเภทคลาส</label>
+        <label>{t('ประเภทคลาส')}</label>
         <div className="tag-filter">
           {Object.values(DATA.CATS).map(c=>(
             <button key={c.key} className={"chip"+(cat===c.key?" active":"")} onClick={()=>{setCat(c.key);setTeacher("");setRoom(DATA.CATS[c.key]?.room||"");}}>
-              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {c.label}
+              <span className="dotmark" style={{background:c.color}}></span>{c.icon} {t(c.label)}
             </button>
           ))}
         </div>
       </div>
       <label className="grp-toggle">
         <input type="checkbox" checked={group} disabled={perSession} onChange={e=>setGroup(e.target.checked)} style={{width:18,height:18,accentColor:"var(--primary)"}}/>
-        <span><b>เรียนเป็นกลุ่ม</b> — เลือกนักเรียนได้หลายคนในคาบเดียว</span>
+        <span dangerouslySetInnerHTML={{ __html: t('<b>เรียนเป็นกลุ่ม</b> — เลือกนักเรียนได้หลายคนในคาบเดียว') }}/>
       </label>
       <label className="grp-toggle">
         <input type="checkbox" checked={perSession} onChange={e=>{
           const on=e.target.checked; setPerSession(on);
           if(on){ setGroup(false); if(!sessionFee) setSessionFee(suggestFee()); }
         }} style={{width:18,height:18,accentColor:"var(--primary)"}}/>
-        <span><b>เรียนรายครั้ง</b> — จ่ายเป็นคาบ ไม่ใช้แพ็กเกจ</span>
+        <span dangerouslySetInnerHTML={{ __html: t('<b>เรียนรายครั้ง</b> — จ่ายเป็นคาบ ไม่ใช้แพ็กเกจ') }}/>
       </label>
       {perSession && (
         <div className="field">
-          <label>ค่าเรียนต่อคาบ (บาท)</label>
+          <label>{t('ค่าเรียนต่อคาบ (บาท)')}</label>
           <input type="number" min={0} step={50} value={sessionFee}
-            onChange={e=>setSessionFee(e.target.value)} placeholder="เช่น 350"/>
+            onChange={e=>setSessionFee(e.target.value)} placeholder={t("เช่น 350")}/>
           <div style={{fontSize:12.5,color:'var(--text-3)',marginTop:6,lineHeight:1.5}}>
             {Math.max(0,parseInt(sessionFee)||0)>0
-              ? `ระบบจะออกใบแจ้งหนี้ ฿${(parseInt(sessionFee)||0).toLocaleString()} สำหรับคาบนี้ให้อัตโนมัติ (สถานะ: ค้างชำระ)`
-              : 'ใส่จำนวนเงินเพื่อให้ระบบออกใบแจ้งหนี้ให้อัตโนมัติ'}
+              ? t('ระบบจะออกใบแจ้งหนี้ ฿{amt} สำหรับคาบนี้ให้อัตโนมัติ (สถานะ: ค้างชำระ)',{amt:(parseInt(sessionFee)||0).toLocaleString()})
+              : t('ใส่จำนวนเงินเพื่อให้ระบบออกใบแจ้งหนี้ให้อัตโนมัติ')}
           </div>
         </div>
       )}
       {group ? (
-        <div className="field"><label>นักเรียนในกลุ่ม ({members.length} คน)</label>
+        <div className="field"><label>{t('นักเรียนในกลุ่ม ({n} คน)',{n:members.length})}</label>
           <div className="grp-list">
             {DATA.STUDENTS.map(s=>(
               <label key={s.id} className={"grp-item"+(members.includes(s.name)?" on":"")}>
@@ -1521,69 +1550,69 @@ function BookingDrawer({ slot, onClose, onSave }){
           </div>
         </div>
       ) : (
-        <div className="field"><label>นักเรียน</label>
+        <div className="field"><label>{t('นักเรียน')}</label>
           <select value={stuName} onChange={e=>setStuName(e.target.value)}>
             {DATA.STUDENTS.map(s=><option key={s.id} value={s.name}>{DATA.dispName(s)}</option>)}
-            {!DATA.STUDENTS.length && <option value="">— ยังไม่มีนักเรียน —</option>}
+            {!DATA.STUDENTS.length && <option value="">{t('— ยังไม่มีนักเรียน —')}</option>}
           </select>
         </div>
       )}
-      <div className="field"><label>ครูผู้สอน</label>
+      <div className="field"><label>{t('ครูผู้สอน')}</label>
         <select value={teacherNick||firstTeacher} onChange={e=>setTeacher(e.target.value)}>
-          {catTeachers.map(t=><option key={t.id} value={t.nick}>{t.nick}</option>)}
-          {!catTeachers.length && <option value="">— ยังไม่มีครู (เพิ่มได้ทีหลัง) —</option>}
+          {catTeachers.map(tc=><option key={tc.id} value={tc.nick}>{tc.nick}</option>)}
+          {!catTeachers.length && <option value="">{t('— ยังไม่มีครู (เพิ่มได้ทีหลัง) —')}</option>}
         </select>
       </div>
       <div style={{display:"flex",gap:12}}>
-        <div className="field" style={{flex:1}}><label>วัน</label>
+        <div className="field" style={{flex:1}}><label>{t('วัน')}</label>
           <select value={day} onChange={e=>setDay(Number(e.target.value))}>
-            {DATA.DAYS.map((d,i)=><option key={i} value={i}>{d.d}</option>)}
+            {DATA.DAYS.map((d,i)=><option key={i} value={i}>{t(d.d)}</option>)}
           </select>
         </div>
-        <div className="field" style={{flex:1}}><label>เวลาเริ่ม</label>
+        <div className="field" style={{flex:1}}><label>{t('เวลาเริ่ม')}</label>
           <select value={startTime} onChange={e=>setStartTime(e.target.value)}>
-            {DATA.SLOT_TIMES.map((t,i)=><option key={i} value={t}>{t} น.</option>)}
+            {DATA.SLOT_TIMES.map((tm,i)=><option key={i} value={tm}>{tm} {t('น.')}</option>)}
           </select>
         </div>
       </div>
-      <div className="field"><label>ระยะเวลา</label>
+      <div className="field"><label>{t('ระยะเวลา')}</label>
         <select value={dur} onChange={e=>setDur(e.target.value)}>
-          <option value="30">30 นาที</option>
-          <option value="60">1 ชั่วโมง</option>
-          <option value="90">1.5 ชั่วโมง</option>
-          <option value="120">2 ชั่วโมง</option>
+          <option value="30">{t('30 นาที')}</option>
+          <option value="60">{t('1 ชั่วโมง')}</option>
+          <option value="90">{t('1.5 ชั่วโมง')}</option>
+          <option value="120">{t('2 ชั่วโมง')}</option>
         </select>
       </div>
-      <div className="field"><label>ห้องเรียน</label>
+      <div className="field"><label>{t('ห้องเรียน')}</label>
         <input type="text" list="bm-room-list-book" value={room} onChange={e=>setRoom(e.target.value)}
-          placeholder={DATA.CATS[cat]?.room||'เช่น ห้อง A'} maxLength={60}/>
+          placeholder={DATA.CATS[cat]?.room||t('เช่น ห้อง A')} maxLength={60}/>
         <datalist id="bm-room-list-book">{(window.allRooms?allRooms():[]).map(rm=><option key={rm} value={rm}/>)}</datalist>
         <div style={{fontSize:12,color:'var(--text-3)',marginTop:5,lineHeight:1.5}}>
-          ค่าเริ่มต้นจากประเภทวิชา — พิมพ์ใหม่หรือเลือกจากห้องที่มีอยู่ได้
+          {t('ค่าเริ่มต้นจากประเภทวิชา — พิมพ์ใหม่หรือเลือกจากห้องที่มีอยู่ได้')}
         </div>
       </div>
       {conflicts.length>0 && (
         <div style={{ background:'var(--warn-soft)', border:'1px solid color-mix(in oklch,var(--warn) 35%,var(--border))',
           borderRadius:10, padding:'11px 13px', marginBottom:14 }}>
           <div style={{ fontWeight:700, fontSize:13.5, color:'color-mix(in oklch,var(--warn) 72%,black)', display:'flex', alignItems:'center', gap:6 }}>
-            ⚠️ พบเวลาทับซ้อน
+            {t('⚠️ พบเวลาทับซ้อน')}
           </div>
           <div style={{ fontSize:12.5, color:'color-mix(in oklch,var(--warn) 60%,black)', marginTop:4, lineHeight:1.55 }}>
-            {teacherClash && <div>• <b>{effTeacher}</b> มีคาบสอนช่วงเวลานี้อยู่แล้ว</div>}
-            {roomClash && <div>• <b>{effRoom}</b> ถูกใช้งานช่วงเวลานี้อยู่แล้ว</div>}
+            {teacherClash && <div>• <b>{effTeacher}</b> {t('มีคาบสอนช่วงเวลานี้อยู่แล้ว')}</div>}
+            {roomClash && <div>• <b>{effRoom}</b> {t('ถูกใช้งานช่วงเวลานี้อยู่แล้ว')}</div>}
             {conflicts.slice(0,3).map((o,i)=>(
-              <div key={i} style={{ opacity:.85 }}>↳ {DATA.dispName(o.student)} · {o.start}–{o.end} น.{o.teacher?` · ${o.teacher}`:''}{o.room?` · ${o.room}`:''}</div>
+              <div key={i} style={{ opacity:.85 }}>↳ {DATA.dispName(o.student)} · {o.start}–{o.end} {t('น.')}{o.teacher?` · ${o.teacher}`:''}{o.room?` · ${o.room}`:''}</div>
             ))}
-            <div style={{ marginTop:3 }}>ยังบันทึกได้ แต่โปรดตรวจสอบก่อน</div>
+            <div style={{ marginTop:3 }}>{t('ยังบันทึกได้ แต่โปรดตรวจสอบก่อน')}</div>
           </div>
         </div>
       )}
       <div className="field">
-        <label>ค่าสอนครู/ชม. สำหรับคาบนี้ <span style={{fontSize:11,color:'var(--muted)'}}>ไม่บังคับ</span></label>
+        <label>{t('ค่าสอนครู/ชม. สำหรับคาบนี้')} <span style={{fontSize:11,color:'var(--muted)'}}>{t('ไม่บังคับ')}</span></label>
         <input type="number" min={0} step={50} value={payRate} onChange={e=>setPayRate(e.target.value)}
-          placeholder={defRate?`ว่าง = ใช้เรทครู ฿${defRate.toLocaleString()}/ชม.`:'เช่น 300'}/>
+          placeholder={defRate?t('ว่าง = ใช้เรทครู ฿{r}/ชม.',{r:defRate.toLocaleString()}):t('เช่น 300')}/>
         <div style={{fontSize:12,color:'var(--text-3)',marginTop:5,lineHeight:1.5}}>
-          {group ? 'คาบกลุ่มมักจ่ายเรทต่างจากคาบเดี่ยว — ใส่เรทเฉพาะคาบนี้ได้' : 'ใช้เมื่อวิชา/คาบนี้จ่ายค่าสอนไม่เท่าเรทปกติของครู'}
+          {group ? t('คาบกลุ่มมักจ่ายเรทต่างจากคาบเดี่ยว — ใส่เรทเฉพาะคาบนี้ได้') : t('ใช้เมื่อวิชา/คาบนี้จ่ายค่าสอนไม่เท่าเรทปกติของครู')}
         </div>
       </div>
     </Drawer>
