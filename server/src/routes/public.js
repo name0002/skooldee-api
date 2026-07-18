@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'node:crypto';
 import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm, minutesUntilBkk } from '../util.js';
 import { tplNewEnrollment, tplAdminAlert, emailSchoolAdmins } from '../email.js';
@@ -8,6 +9,31 @@ import { planAllows } from '../plans.js';
 const r = Router();
 
 const DOW = ['จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์', 'อาทิตย์'];
+
+// ── Sales-pipeline bridge ─────────────────────────────────────────────────────
+// Every public form submission (สมัครเรียน /join, จองทดลองเรียน) also lands on the
+// school's pipeline board as a student card in a pre-active stage, so admins see
+// prospects the moment they arrive. Dedup on phone+name keeps one card per person
+// (a lead who later books a trial moves forward instead of duplicating).
+function linkOrCreateLeadStudent(schoolId, { name, parentName, phone, lineId, category, note, status, source }) {
+  const existing = get(
+    'SELECT id, status FROM students WHERE school_id = ? AND parent_phone = ? AND name = ?',
+    schoolId, phone, name);
+  if (existing) {
+    // booking a trial advances a plain lead; an already-enrolled student is never touched
+    if (existing.status === 'lead' && status === 'trial_scheduled') {
+      run("UPDATE students SET status = 'trial_scheduled' WHERE id = ?", existing.id);
+    }
+    return existing.id;
+  }
+  const res = run(
+    `INSERT INTO students (school_id, name, parent_name, parent_phone, line_id, category, status,
+       lead_source, goal, parent_token, sessions_remaining, sessions_total, balance_due, points)
+     VALUES (?,?,?,?,?,?,?,?,?,?,0,0,0,0)`,
+    schoolId, name, parentName || null, phone || null, lineId || null, category || null,
+    status, source, note || null, crypto.randomBytes(8).toString('hex'));
+  return Number(res.lastInsertRowid);
+}
 const KIND_LABEL = { group: 'คลาสกลุ่ม', private: 'เรียนตัวต่อตัว', makeup: 'เรียนชดเชย', trial: 'ทดลองเรียน' };
 
 // Build the non-sensitive parent-portal payload for one student row.
@@ -368,6 +394,14 @@ r.post('/enroll', wrap((req, res) => {
      VALUES (?,?,?,?,?,?,?)`,
     school.id, sName, parentVal, ph, lineVal, catKey, noteVal,
   );
+  // mirror onto the pipeline as a "สนใจ" card — bookkeeping must never fail the submission
+  try {
+    const sid = linkOrCreateLeadStudent(school.id, {
+      name: sName, parentName: parentVal, phone: ph, lineId: lineVal,
+      category: catKey, note: noteVal, status: 'lead', source: 'form',
+    });
+    run('UPDATE enrollment_requests SET student_id = ? WHERE id = ?', sid, Number(result.lastInsertRowid));
+  } catch { /* non-fatal */ }
   res.json({ ok: true, id: Number(result.lastInsertRowid) });
 
   // Fire-and-forget: email the school's owner/admins so they follow up fast.
@@ -700,13 +734,19 @@ r.post('/book', wrap((req, res) => {
   }
 
   // a trial booking by a prospect also drops into the admin's enrollment-requests inbox
+  // AND onto the pipeline board as a "นัดทดลองเรียน" card linked to that request
   if (s.kind === 'trial' && !student) {
     try {
-      run(
+      const note = `ทดลองเรียน ${s.date} ${hhmm(s.start_min)}–${hhmm(s.end_min)} น.`;
+      const enrRes = run(
         `INSERT INTO enrollment_requests (school_id, student_name, parent_name, phone, line_id, category, note)
          VALUES (?,?,?,?,?,?,?)`,
-        school.id, name, null, phone, line, s.category || null,
-        `ทดลองเรียน ${s.date} ${hhmm(s.start_min)}–${hhmm(s.end_min)} น.`);
+        school.id, name, null, phone, line, s.category || null, note);
+      const sid = linkOrCreateLeadStudent(school.id, {
+        name, parentName: null, phone, lineId: line,
+        category: s.category || null, note, status: 'trial_scheduled', source: 'booking',
+      });
+      run('UPDATE enrollment_requests SET student_id = ? WHERE id = ?', sid, Number(enrRes.lastInsertRowid));
     } catch { /* non-fatal */ }
   }
 

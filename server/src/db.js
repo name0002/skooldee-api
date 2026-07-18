@@ -533,6 +533,12 @@ export function initSchema() {
   // 'absent' (unexcused no-show) deducts a session exactly like 'present' does. 'leave'
   // (informed in advance) NEVER deducts, regardless of this flag — see attendance.js.
   addCol('ALTER TABLE schools ADD COLUMN no_show_deducts_session INTEGER NOT NULL DEFAULT 0');
+  // sales-pipeline bridge: a public form submission (สมัครเรียน/จองทดลอง) auto-creates a
+  // pipeline student card. The request keeps the link so accept/reject act on THAT card
+  // instead of creating a duplicate; lead_source marks cards the system created ('form' |
+  // 'booking') vs ones an admin added by hand (NULL).
+  addCol('ALTER TABLE enrollment_requests ADD COLUMN student_id INTEGER');
+  addCol('ALTER TABLE students ADD COLUMN lead_source TEXT');
   // backfill existing leads: the sign-up lead shares the owner's email → resolve its school
   try {
     run(`UPDATE leads SET school_id = (

@@ -10,7 +10,7 @@ const r = Router();
 // Enforce the plan's student cap. Throws if adding `adding` students would exceed it.
 // The cap counts ACTIVE students only (status='active') — paused/inactive (graduated,
 // on a school break, etc.) don't consume a seat, so a school's history can't lock them out.
-function assertStudentCap(sid, adding = 1) {
+export function assertStudentCap(sid, adding = 1) {
   const sch = get('SELECT plan, plan_expires FROM schools WHERE id = ?', sid);
   const cap = effectivePlan(sch).students;
   if (cap === Infinity) return;
@@ -124,7 +124,10 @@ r.get('/', wrap((req, res) => {
     }
   }
   let list = rows.map((s) => {
-    const nl = nearLimitInfo(s, sch.near_limit_threshold);
+    // pipeline-stage prospects (auto-created from public forms with 0 sessions) aren't
+    // "near limit" — they never had a package to run low on
+    const preActive = ['lead', 'trial_scheduled', 'trial_done'].includes(s.status);
+    const nl = preActive ? { near: false } : nearLimitInfo(s, sch.near_limit_threshold);
     // course-expiry status is informational and only computed when the school opted in
     const ce = sch.course_expiry_enabled ? courseExpiryInfo(s) : { has: false };
     return {

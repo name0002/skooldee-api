@@ -2,8 +2,28 @@ import { Router } from 'express';
 import { all, get, run } from '../db.js';
 import { wrap, required, bad, todayBkk, bkkYearMonth, addDaysISO } from '../util.js';
 import { maybeNotify, pushToParent } from '../line-push.js';
+import { effectivePlan } from '../plans.js';
 
 const r = Router();
+
+// A paid bill means the prospect has really enrolled: auto-promote a pipeline-stage
+// student (สนใจ/นัดทดลอง/ทดลองแล้ว) to 'active'. Soft cap check — when the plan's
+// active-student cap is full we skip the promotion silently; recording the payment
+// itself must never fail on a plan gate.
+function promoteLeadOnPayment(schoolId, studentId) {
+  try {
+    const s = get(
+      `SELECT id FROM students WHERE id = ? AND school_id = ?
+         AND status IN ('lead','trial_scheduled','trial_done')`, studentId, schoolId);
+    if (!s) return;
+    const cap = effectivePlan(get('SELECT plan, plan_expires FROM schools WHERE id = ?', schoolId)).students;
+    if (cap !== Infinity) {
+      const cur = get("SELECT COUNT(*) AS n FROM students WHERE school_id = ? AND status = 'active'", schoolId).n;
+      if (cur + 1 > cap) return;
+    }
+    run("UPDATE students SET status = 'active' WHERE id = ?", s.id);
+  } catch { /* never block a payment */ }
+}
 
 // GET /api/finance/invoices?status=unpaid
 r.get('/invoices', wrap((req, res) => {
@@ -102,6 +122,7 @@ r.post('/invoices', wrap((req, res) => {
   if ((b.status || 'unpaid') === 'paid') {
     // created already-paid → stamp paid_at and apply the renewal top-up now
     run("UPDATE invoices SET paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), invId, req.schoolId);
+    promoteLeadOnPayment(req.schoolId, b.student_id);
     if (b.package_id) {
       const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', b.package_id, req.schoolId);
       if (pkg) {
@@ -162,6 +183,7 @@ r.post('/invoices/:id/approve-slip', wrap((req, res) => {
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status !== 'pending_verification') throw bad('สถานะต้องเป็น pending_verification');
   run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), inv.id, req.schoolId);
+  promoteLeadOnPayment(req.schoolId, inv.student_id);
   let renewedPkg = null;
   if (inv.package_id) {
     const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, req.schoolId);
@@ -213,6 +235,7 @@ r.post('/invoices/:id/pay', wrap((req, res) => {
   if (!inv) throw bad('invoice not found', 404);
   if (inv.status === 'paid') throw bad('already paid');
   run("UPDATE invoices SET status = 'paid', paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), inv.id, req.schoolId);
+  promoteLeadOnPayment(req.schoolId, inv.student_id);
 
   if (inv.package_id) {
     const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, req.schoolId);

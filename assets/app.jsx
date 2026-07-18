@@ -23,6 +23,7 @@ function mapStudent(s){
     referral_code:s.referral_code||null,
     parent_token:s.parent_token||null,
     goal:s.goal||null,
+    lead_source:s.lead_source||null,
     email:s.email||null,
     birthday:s.birthday||null,
     recipient:s.recipient_type||'parent',
@@ -940,6 +941,8 @@ function AuthRoot(){
 }
 
 /* ============ App shell & routing ============ */
+// NAV labels are stored as Thai keys; the sidebar/mobile nav call t() at render
+// time so they switch language live (see App render below).
 const NAV = [
   { id:"dashboard", label:"ภาพรวม",      m:"ภาพรวม", icon:"grid" },
   { id:"schedule",  label:"ตารางเรียน",  m:"ตาราง", icon:"calendar", badge:DATA.SCHEDULE.length },
@@ -997,14 +1000,14 @@ function LockedFeature({ feat, onUpgrade, go }){
        background:'var(--card,#fff)', border:'1px solid var(--border)', borderRadius:18 }}>
       <div style={{ fontSize:46, marginBottom:10 }}>{m.icon}</div>
       <span style={{ display:'inline-block', fontSize:12, fontWeight:800, letterSpacing:'.04em',
-        color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'4px 12px', borderRadius:20, marginBottom:12 }}>ACADEMY ขึ้นไป</span>
-      <div style={{ fontWeight:800, fontSize:21, marginBottom:8 }}>{m.title}</div>
-      <div style={{ fontSize:14.5, color:'var(--text-2)', marginBottom:22, lineHeight:1.6 }}>{m.desc}</div>
+        color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'4px 12px', borderRadius:20, marginBottom:12 }}>{t('ACADEMY ขึ้นไป')}</span>
+      <div style={{ fontWeight:800, fontSize:21, marginBottom:8 }}>{t(m.title)}</div>
+      <div style={{ fontSize:14.5, color:'var(--text-2)', marginBottom:22, lineHeight:1.6 }}>{t(m.desc)}</div>
       <button className="btn btn-primary" onClick={onUpgrade} style={{ minWidth:240 }}>
-        เลือกแพ็กเกจ ACADEMY
+        {t('เลือกแพ็กเกจ ACADEMY')}
       </button>
       <div style={{ marginTop:14 }}>
-        <button className="btn btn-ghost btn-sm" onClick={()=>go('dashboard')}>กลับหน้าภาพรวม</button>
+        <button className="btn btn-ghost btn-sm" onClick={()=>go('dashboard')}>{t('กลับหน้าภาพรวม')}</button>
       </div>
     </div>
   );
@@ -1180,13 +1183,13 @@ function App({ liveLogout }){
           </div>
         </div>
 
-        <div className="nav-section">เมนูหลัก</div>
+        <div className="nav-section">{t("เมนูหลัก")}</div>
         {visibleNav.map((n,i)=>(
           <React.Fragment key={n.id}>
             {n._adminOnly && <div style={{ height:1, background:'var(--border)', margin:'8px 0 6px', opacity:.6 }}/>}
             <button className={"nav-item"+(page===n.id?" active":"")} onClick={()=>go(n.id)}>
               <Icon n={n.icon} size={20}/>
-              <span>{n.label}</span>
+              <span>{t(n.label)}</span>
               {pageLocked(n.id)
                 ? <span className="nav-badge" style={{ background:'var(--accent-soft,#FEF3C7)', color:'var(--accent-ink,#B45309)', fontSize:10, fontWeight:800, letterSpacing:'.03em' }}>ACADEMY</span>
                 : n.badge ? <span className="nav-badge">{n.badge}</span> : null}
@@ -1208,13 +1211,13 @@ function App({ liveLogout }){
             // PAID + still valid → compact "current plan" chip (click → Settings ▸ แพ็กเกจของฉัน)
             if(isPaid && !expired){
               return (
-                <button onClick={openPlan} title="ดูรายละเอียดแพ็กเกจ"
+                <button onClick={openPlan} title={t("ดูรายละเอียดแพ็กเกจ")}
                   style={{ width:'100%', marginBottom:10, padding:'11px 13px', borderRadius:'var(--radius)',
                     background:'var(--surface)', border:'1px solid var(--border)', cursor:'pointer', textAlign:'left',
                     display:'flex', alignItems:'center', gap:10 }}>
                   <PlanBadge plan={planType}/>
                   <span style={{ fontSize:11.5, color:'var(--text-2)' }}>
-                    {daysLeft!==null ? `ต่ออายุใน ${daysLeft} วัน` : 'แพ็กเกจปัจจุบัน'}
+                    {daysLeft!==null ? t('ต่ออายุใน {n} วัน',{n:daysLeft}) : t('แพ็กเกจปัจจุบัน')}
                   </span>
                 </button>
               );
@@ -1226,21 +1229,21 @@ function App({ liveLogout }){
                 border:'1px solid '+(expired?'color-mix(in oklch,var(--danger) 25%,white)':'color-mix(in oklch,var(--primary) 20%,white)') }}>
                 <div style={{ fontSize:12.5, fontWeight:700, marginBottom:5,
                   color: expired?'color-mix(in oklch,var(--danger) 80%,black)':'var(--primary-ink)' }}>
-                  {expired ? '❌ แพ็กเกจหมดอายุ' : daysLeft!==null ? `⏱ ทดลองใช้: เหลือ ${daysLeft} วัน` : '⏱ ทดลองใช้ฟรี'}
+                  {expired ? t('❌ แพ็กเกจหมดอายุ') : daysLeft!==null ? t('⏱ ทดลองใช้: เหลือ {n} วัน',{n:daysLeft}) : t('⏱ ทดลองใช้ฟรี')}
                 </div>
                 {!expired && daysLeft!==null && daysLeft<=3 &&
-                  <div style={{ fontSize:11.5, color:'var(--text-2)', marginBottom:8 }}>อัปเกรดเพื่อใช้งานต่อไม่ขาดตอน</div>}
+                  <div style={{ fontSize:11.5, color:'var(--text-2)', marginBottom:8 }}>{t('อัปเกรดเพื่อใช้งานต่อไม่ขาดตอน')}</div>}
                 <button onClick={openPlan}
                   className="btn btn-primary" style={{ width:'100%', fontSize:12.5, padding:'7px 10px' }}>
-                  เลือกแพ็กเกจ
+                  {t('เลือกแพ็กเกจ')}
                 </button>
               </div>
             );
           })()}
           <div className="side-card" style={{ marginBottom:10, background:"var(--danger-soft)", border:0 }}>
-            <div style={{ fontSize:13, fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)" }}>⚠️ คอร์สใกล้หมด {nearN} คน</div>
-            <div style={{ fontSize:12, color:"color-mix(in oklch,var(--danger) 65%,black)", margin:"3px 0 9px" }}>ควรติดต่อชวนต่อคอร์ส</div>
-            <button className="btn btn-sm" style={{ background:"var(--danger)", color:"#fff", width:"100%" }} onClick={()=>go("students")}>ดูรายชื่อ</button>
+            <div style={{ fontSize:13, fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)" }}>{t('⚠️ คอร์สใกล้หมด {n} คน',{n:nearN})}</div>
+            <div style={{ fontSize:12, color:"color-mix(in oklch,var(--danger) 65%,black)", margin:"3px 0 9px" }}>{t('ควรติดต่อชวนต่อคอร์ส')}</div>
+            <button className="btn btn-sm" style={{ background:"var(--danger)", color:"#fff", width:"100%" }} onClick={()=>go("students")}>{t('ดูรายชื่อ')}</button>
           </div>
           <div className="user-chip">
             <Avatar name={DATA.SCHOOL.owner.replace(/^คุณ/,"")} size={38} color="var(--primary)"/>
@@ -1249,11 +1252,11 @@ function App({ liveLogout }){
               <div className="ur" style={{ fontSize:11.5 }}>{DATA.SCHOOL.ownerRole}</div>
             </div>
             {liveLogout && <button className="icon-btn" style={{ width:32, height:32, border:0 }}
-              onClick={()=>setChangingPw(true)} title="เปลี่ยนรหัสผ่าน">
+              onClick={()=>setChangingPw(true)} title={t("เปลี่ยนรหัสผ่าน")}>
               <Icon n="key" size={16}/>
             </button>}
             <button className="icon-btn" style={{ width:32, height:32, border:0 }}
-              onClick={liveLogout||undefined} title={liveLogout?"ออกจากระบบ":undefined}>
+              onClick={liveLogout||undefined} title={liveLogout?t("ออกจากระบบ"):undefined}>
               <Icon n="logout" size={17}/>
             </button>
           </div>
@@ -1265,16 +1268,22 @@ function App({ liveLogout }){
         <header className="topbar">
           <div className="brand-mark only-mobile" style={{ width:34, height:34, fontSize:18, borderRadius:10 }}>{DATA.SCHOOL.mark}</div>
           <div style={{ flex:1, minWidth:0 }}>
-            <div className="page-title">{ti.t}</div>
-            <div className="page-sub hide-mobile">{ti.s}</div>
+            <div className="page-title">{t(ti.t)}</div>
+            <div className="page-sub hide-mobile">{t(ti.s)}</div>
           </div>
           <div className="search">
             <Icon n="search" size={17}/>
-            <input placeholder="ค้นหานักเรียน ครู หรือคอร์ส..."
+            <input placeholder={t("ค้นหานักเรียน ครู หรือคอร์ส...")}
               value={searchQ}
               onChange={e=>onSearch(e.target.value)}
               onKeyDown={e=>e.key==='Escape'&&(setSearchQ(''),go('dashboard'))}/>
           </div>
+          <button className="icon-btn" onClick={()=>setLang(getLang()==='th'?'en':'th')}
+            title={getLang()==='th'?'Switch to English':'สลับเป็นภาษาไทย'}
+            style={{ fontWeight:800, fontSize:12.5, letterSpacing:'.02em', width:'auto', padding:'0 11px', gap:5 }}>
+            <Icon n="globe" size={17}/>
+            {getLang()==='th'?'EN':'ไทย'}
+          </button>
           <div style={{ position:'relative' }}>
             <button className="icon-btn" onMouseDown={e=>{ e.stopPropagation(); setNotifOpen(v=>!v); }}>
               <Icon n="bell" size={19}/>
@@ -1287,7 +1296,7 @@ function App({ liveLogout }){
         {checkoutOk && (
           <div style={{ background:'#d1fae5', borderBottom:'1px solid #6ee7b7', padding:'11px 20px',
             fontSize:14, fontWeight:600, color:'#065f46', display:'flex', alignItems:'center', gap:8 }}>
-            <span>✅</span> ชำระเงินสำเร็จ! แผนของคุณจะเปิดใช้งานภายในไม่กี่นาที
+            <span>✅</span> {t('ชำระเงินสำเร็จ! แผนของคุณจะเปิดใช้งานภายในไม่กี่นาที')}
             <button onClick={()=>setCheckoutOk(false)} style={{ marginLeft:'auto', background:'none', border:'none', cursor:'pointer', fontSize:16, color:'#065f46' }}>×</button>
           </div>
         )}
@@ -1298,9 +1307,9 @@ function App({ liveLogout }){
                 : <Screen go={go}/>)
             : <div style={{ textAlign:'center', padding:'72px 24px', color:'var(--text-3)' }}>
                 <div style={{ fontSize:42, marginBottom:12 }}>🔒</div>
-                <div style={{ fontWeight:700, fontSize:16, color:'var(--text)' }}>ไม่มีสิทธิ์เข้าถึงหน้านี้</div>
-                <div style={{ fontSize:13.5, marginTop:6 }}>บัญชีของคุณไม่สามารถดูส่วนนี้ได้ — ติดต่อเจ้าของโรงเรียน</div>
-                <button className="btn btn-primary" style={{ marginTop:18 }} onClick={()=>go('dashboard')}>กลับหน้าภาพรวม</button>
+                <div style={{ fontWeight:700, fontSize:16, color:'var(--text)' }}>{t('ไม่มีสิทธิ์เข้าถึงหน้านี้')}</div>
+                <div style={{ fontSize:13.5, marginTop:6 }}>{t('บัญชีของคุณไม่สามารถดูส่วนนี้ได้ — ติดต่อเจ้าของโรงเรียน')}</div>
+                <button className="btn btn-primary" style={{ marginTop:18 }} onClick={()=>go('dashboard')}>{t('กลับหน้าภาพรวม')}</button>
               </div>}
         </main>
       </div>
@@ -1310,7 +1319,7 @@ function App({ liveLogout }){
         {mobNav.map(n=>(
           <button key={n.id} className={page===n.id?"active":""} onClick={()=>go(n.id)}>
             <Icon n={n.icon} size={20}/>
-            <span>{n.m}</span>
+            <span>{t(n.m)}</span>
           </button>
         ))}
       </nav>
@@ -1318,21 +1327,21 @@ function App({ liveLogout }){
       {changingPw && <ChangePasswordModal onClose={()=>setChangingPw(false)}/>}
       {/* ---- Tweaks ---- */}
       <TweaksPanel>
-        <TweakSection label="สีแบรนด์"/>
-        <TweakColor label="สีหลัก" value={tw.primary}
+        <TweakSection label={t("สีแบรนด์")}/>
+        <TweakColor label={t("สีหลัก")} value={tw.primary}
           options={["#009488","#7C3AED","#0EA5E9","#059669","#E11D48"]}
           onChange={(v)=>setTweak("primary", v)}/>
-        <TweakSlider label="ความมนขอบ" value={tw.radius} min={4} max={20} step={2} unit="px"
+        <TweakSlider label={t("ความมนขอบ")} value={tw.radius} min={4} max={20} step={2} unit="px"
           onChange={(v)=>setTweak("radius", v)}/>
-        <TweakSection label="ตัวอักษร"/>
-        <TweakSelect label="ฟอนต์เนื้อหา" value={tw.fontBody}
+        <TweakSection label={t("ตัวอักษร")}/>
+        <TweakSelect label={t("ฟอนต์เนื้อหา")} value={tw.fontBody}
           options={["Work Sans","IBM Plex Sans Thai","Noto Sans Thai","Sarabun","Prompt","Kanit"]}
           onChange={(v)=>setTweak("fontBody", v)}/>
-        <TweakSelect label="ฟอนต์หัวข้อ" value={tw.fontHead}
+        <TweakSelect label={t("ฟอนต์หัวข้อ")} value={tw.fontHead}
           options={["Work Sans","Prompt","Kanit","Mitr","IBM Plex Sans Thai"]}
           onChange={(v)=>setTweak("fontHead", v)}/>
-        <TweakSection label="การแจ้งเตือน"/>
-        <TweakSlider label="เตือนเมื่อคอร์สเหลือ ≤" value={tw.nearLimit} min={1} max={4} unit=" ครั้ง"
+        <TweakSection label={t("การแจ้งเตือน")}/>
+        <TweakSlider label={t("เตือนเมื่อคอร์สเหลือ ≤")} value={tw.nearLimit} min={1} max={4} unit={t(" ครั้ง")}
           onChange={(v)=>setTweak("nearLimit", v)}/>
       </TweaksPanel>
     </div>

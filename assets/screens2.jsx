@@ -46,7 +46,7 @@ function EnrollmentsPanel({ showToast, onClose }){
   const catLabel=(cat)=>{ const c=DATA.CATS[cat]; if(c) return c.label; const fb={piano:'เปียโน',guitar:'กีตาร์',singing:'ร้องเพลง',dance:'เต้น',art:'ศิลปะ',drums:'กลอง',violin:'ไวโอลิน',english:'ภาษาอังกฤษ',math:'คณิตศาสตร์'}; return fb[cat]||cat||'-'; };
 
   const accept = async(enr)=>{
-    if(!confirm(`รับ "${enr.student_name}" เข้าเรียน?\nระบบจะสร้างบัญชีนักเรียนใหม่ทันที`)) return;
+    if(!confirm(`รับ "${enr.student_name}" เข้าเรียน?\nระบบจะย้ายเข้าสถานะ "กำลังเรียน" ในรายชื่อนักเรียนทันที`)) return;
     setBusy(enr.id);
     try{
       await window.API.acceptEnrollment(enr.id);
@@ -501,7 +501,7 @@ function Students(){
           </button>
         ))}
         <span style={{ width:1, background:"var(--border)", margin:"2px 4px" }}></span>
-        {[["all","ทั้งหมด"],["active","กำลังเรียน"],["trial","ทดลอง"],["paused","พัก"]].map(([k,l])=>(
+        {[["all","ทั้งหมด"],...Object.entries(DATA.STATUS).map(([k,v])=>[k,v.label])].map(([k,l])=>(
           <button key={k} className={"chip"+(status===k?" active":"")} onClick={()=>setStatus(k)}>{l}</button>
         ))}
         <button className={"chip"+(nearOnly?" active":"")} onClick={()=>setNearOnly(v=>!v)}
@@ -599,6 +599,11 @@ function PipelineBoard({ onOpen, showToast }){
                       </div>
                     </div>
                     {s.goal && <div style={{ fontSize:11.5, color:'var(--text-2)', marginTop:6, fontStyle:'italic' }}>🎯 {s.goal}</div>}
+                    {s.lead_source && s.status!=='active' && (
+                      <div style={{ fontSize:11, color:'var(--text-3)', marginTop:6 }}>
+                        {s.lead_source==='booking' ? '📅 จองทดลองผ่านลิงก์' : '🌐 สมัครผ่านฟอร์ม'}{s.joined ? ' · '+s.joined : ''}
+                      </div>
+                    )}
                     <div style={{ display:'flex', gap:6, marginTop:9, justifyContent:'flex-end' }} onClick={e=>e.stopPropagation()}>
                       {si>0 && <button className="btn btn-sm" style={{ padding:'3px 10px', fontSize:12 }} onClick={()=>move(s,-1)}>←</button>}
                       {si<stages.length-1 && <button className="btn btn-soft btn-sm" style={{ padding:'3px 10px', fontSize:12 }} onClick={()=>move(s,1)}>ถัดไป →</button>}
@@ -612,7 +617,7 @@ function PipelineBoard({ onOpen, showToast }){
         })}
       </div>
       <div style={{ marginTop:10, fontSize:12.5, color:'var(--text-3)', lineHeight:1.5 }}>
-        💡 ตั้งสถานะนักเรียนเป็น "สนใจ / นัดทดลอง / ทดลองแล้ว" เพื่อให้อยู่ในไปป์ไลน์ · กด "ถัดไป →" เลื่อนสเตจ · แตะการ์ดเพื่อดู/แก้
+        💡 ผู้สนใจที่กรอกฟอร์มสมัคร/จองทดลองเรียนผ่านลิงก์ จะขึ้นการ์ดที่นี่อัตโนมัติ · ตั้งสถานะนักเรียนเป็น "สนใจ / นัดทดลอง / ทดลองแล้ว" เพื่อเพิ่มเอง · กด "ถัดไป →" เลื่อนสเตจ · เมื่อชำระเงินคอร์สแรก ระบบจะเลื่อนเป็น "กำลังเรียน" ให้เอง
       </div>
     </div>
   );
@@ -628,6 +633,8 @@ function StudentDrawer({ s, onClose }){
   const [editEnroll, setEditEnroll] = useState([]);
   const [attHistory, setAttHistory] = useState(null);
   const [attLoading, setAttLoading] = useState(false);
+  const [attView, setAttView] = useState('cal');   // 'cal' = month calendar · 'list' = full list
+  const [calCursor, setCalCursor] = useState(null); // {y,m} month shown in the attendance calendar (null = latest with data)
   const [assessOpen, setAssessOpen] = useState(false);
   const [assessList, setAssessList] = useState(null);
   const reloadAssess = React.useCallback(()=>{
@@ -643,14 +650,16 @@ function StudentDrawer({ s, onClose }){
   const onEEPkg = (i,v)=>{ if(v.startsWith('n')){const n=Number(v.slice(1)); setEE(i,{package_id:null,sessions:n,remaining:n}); return;}
     const p=eePkgs.find(x=>String(x._dbId||x.id)===v); if(p) setEE(i,{package_id:p._dbId||p.id,sessions:p.sessions,remaining:p.sessions}); };
 
-  // Load real attendance history when viewing (not editing) and student has DB id
+  // Load real attendance history when viewing (not editing) and student has DB id.
+  // Must go through window.API.req so it hits the Railway backend with the Bearer
+  // token — a bare fetch('/api/…') hits the Cloudflare frontend origin (404) and
+  // left this section permanently empty in production.
   React.useEffect(()=>{
-    if(edit || !s._dbId || !DATA._isLiveMode) return;
+    if(edit || !s._dbId || !DATA._isLiveMode || !(window.API&&window.API.req)) return;
     let cancelled = false;
     setAttLoading(true);
-    fetch('/api/attendance?student_id='+s._dbId, { headers:{ 'x-school-id': DATA._schoolId||'1' } })
-      .then(r=>r.json())
-      .then(data=>{ if(!cancelled) setAttHistory(data.records||[]); })
+    window.API.req('/api/attendance?student_id='+s._dbId)
+      .then(data=>{ if(!cancelled) setAttHistory((data&&data.records)||[]); })
       .catch(()=>{ if(!cancelled) setAttHistory([]); })
       .finally(()=>{ if(!cancelled) setAttLoading(false); });
     return ()=>{ cancelled=true; };
@@ -1057,35 +1066,101 @@ function StudentDrawer({ s, onClose }){
             {DATA.HOMEWORK.filter(h=>h.student===s.name).length===0 && <div style={{ fontSize:13, color:"var(--text-3)" }}>— ยังไม่มีการบ้าน —</div>}
           </div>
 
-          <div className="section-title" style={{ fontSize:15, marginBottom:10 }}>ประวัติการเรียนล่าสุด</div>
-          <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-            {attLoading && <div style={{ fontSize:13, color:"var(--text-3)" }}>กำลังโหลด…</div>}
-            {!attLoading && attHistory && attHistory.length===0 && (
-              <div style={{ fontSize:13, color:"var(--text-3)" }}>— ยังไม่มีประวัติการเรียน —</div>
-            )}
-            {!attLoading && attHistory && attHistory.length>0 && attHistory.slice(0,8).map((a,i)=>{
-              const statusMap = { present:['เข้าเรียน','var(--ok)'], absent:['ขาดเรียน','var(--danger)'], leave:['ลา (แจ้งล่วงหน้า)','var(--text-3)'] };
-              const [label, dotColor] = statusMap[a.status] || [a.status,'var(--text-3)'];
-              const d = a.date ? new Date(a.date) : null;
-              const dateLabel = d ? d.toLocaleDateString('th-TH',{day:'numeric',month:'short'}) : a.date;
-              return (
-                <div key={i} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13.5 }}>
-                  <span style={{ width:8, height:8, borderRadius:"50%", background:dotColor, flexShrink:0 }}></span>
-                  <span style={{ width:72, color:"var(--text-3)", flexShrink:0 }}>{dateLabel}</span>
-                  <span style={{ flex:1, color: a.status==='present'?'':'var(--text-2)' }}>{label}</span>
-                  {a.points_awarded>0 && <span style={{ fontSize:11.5, color:"var(--primary-ink)", fontWeight:600 }}>+{a.points_awarded}pt</span>}
+          <div className="section-title" style={{ fontSize:15, marginBottom:10 }}>ประวัติการเรียน</div>
+          {attLoading && <div style={{ fontSize:13, color:"var(--text-3)" }}>กำลังโหลด…</div>}
+          {!attLoading && (()=>{
+            const TONE = { present:'var(--ok)', absent:'var(--danger)', leave:'var(--text-3)' };
+            const LABEL = { present:'เข้าเรียน', absent:'ขาดเรียน', leave:'ลา (แจ้งล่วงหน้า)' };
+            const pad = (n)=>String(n).padStart(2,'0');
+            // live data, or synthetic weekly history so demo mode still shows a populated view
+            let recs = attHistory;
+            if(!DATA._isLiveMode && !recs){
+              recs = []; const base = new Date();
+              for(let i=0;i<9;i++){ const d=new Date(base); d.setDate(base.getDate()-i*7);
+                const status = i===2?'leave':(i===5?'absent':'present');
+                recs.push({ date:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`, status, points_awarded: status==='present'?10:0 }); }
+            }
+            if(!recs || !recs.length) return <div style={{ fontSize:13, color:"var(--text-3)" }}>— ยังไม่มีประวัติการเรียน —</div>;
+            // summary tally + one record per date (recs are newest-first, so the first seen wins)
+            const sum = { present:0, absent:0, leave:0 };
+            const byDate = {};
+            recs.forEach(a=>{ if(sum[a.status]!=null) sum[a.status]++; if(a.date && !byDate[a.date]) byDate[a.date]=a; });
+            const keys = Object.keys(byDate).sort();
+            const latestD = new Date(keys[keys.length-1]+'T00:00:00');
+            const earliestD = new Date(keys[0]+'T00:00:00');
+            const cur = calCursor || { y:latestD.getFullYear(), m:latestD.getMonth() };
+            const curIdx = cur.y*12+cur.m, minIdx = earliestD.getFullYear()*12+earliestD.getMonth(), maxIdx = latestD.getFullYear()*12+latestD.getMonth();
+            const go = (delta)=>{ const ni=curIdx+delta; setCalCursor({ y:Math.floor(ni/12), m:ni%12 }); };
+            const TH_MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+            const startWd = new Date(cur.y, cur.m, 1).getDay();
+            const daysIn = new Date(cur.y, cur.m+1, 0).getDate();
+            const todayKey = DATA._todayStr || `${new Date().getFullYear()}-${pad(new Date().getMonth()+1)}-${pad(new Date().getDate())}`;
+            const cells = []; for(let i=0;i<startWd;i++) cells.push(null); for(let dd=1;dd<=daysIn;dd++) cells.push(dd);
+            return (
+            <>
+              <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", gap:8, flexWrap:"wrap", marginBottom:12 }}>
+                <div style={{ display:"flex", gap:7, flexWrap:"wrap" }}>
+                  {['present','leave','absent'].map(k=>(
+                    <span key={k} style={{ fontSize:12.5, fontWeight:700, color:TONE[k], background:`color-mix(in oklch, ${TONE[k]} 14%, transparent)`, padding:"4px 11px", borderRadius:20 }}>
+                      {k==='present'?'มา':k==='leave'?'ลา':'ขาด'} {sum[k]}
+                    </span>
+                  ))}
                 </div>
-              );
-            })}
-            {/* Demo fallback when not in live mode */}
-            {!attLoading && !attHistory && !DATA._isLiveMode && [["28 พ.ค.","เข้าเรียน","var(--ok)"],["21 พ.ค.","เข้าเรียน","var(--ok)"],["14 พ.ค.","ลา (แจ้งล่วงหน้า)","var(--text-3)"],["7 พ.ค.","เข้าเรียน","var(--ok)"]].map(([d,t,c],i)=>(
-              <div key={i} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13.5 }}>
-                <span style={{ width:8, height:8, borderRadius:"50%", background:c }}></span>
-                <span style={{ width:72, color:"var(--text-3)" }}>{d}</span>
-                <span>{t}</span>
+                <div style={{ display:"flex", gap:6 }}>
+                  {[['cal','ปฏิทิน'],['list','รายการ']].map(([k,lb])=>(
+                    <button key={k} className={"chip"+(attView===k?" active":"")} onClick={()=>setAttView(k)} style={{ fontSize:12.5 }}>{lb}</button>
+                  ))}
+                </div>
               </div>
-            ))}
-          </div>
+
+              {attView==='cal' ? (
+                <div>
+                  <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:8 }}>
+                    <button className="icon-btn" disabled={curIdx<=minIdx} onClick={()=>go(-1)} style={{ width:30, height:30, border:0, color:"var(--text-2)", opacity:curIdx<=minIdx?0.3:1, cursor:curIdx<=minIdx?"default":"pointer" }}><Icon n="chevL" size={16}/></button>
+                    <div style={{ fontWeight:700, fontSize:14 }}>{TH_MON[cur.m]} {cur.y+543}</div>
+                    <button className="icon-btn" disabled={curIdx>=maxIdx} onClick={()=>go(1)} style={{ width:30, height:30, border:0, color:"var(--text-2)", opacity:curIdx>=maxIdx?0.3:1, cursor:curIdx>=maxIdx?"default":"pointer" }}><Icon n="chevron" size={16}/></button>
+                  </div>
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(7,1fr)", gap:4, marginBottom:4 }}>
+                    {['อา','จ','อ','พ','พฤ','ศ','ส'].map((w,i)=><div key={i} style={{ textAlign:"center", fontSize:11, color:"var(--text-3)" }}>{w}</div>)}
+                  </div>
+                  <div style={{ display:"grid", gridTemplateColumns:"repeat(7,1fr)", gap:4 }}>
+                    {cells.map((dd,i)=>{
+                      if(dd==null) return <div key={i}/>;
+                      const key = `${cur.y}-${pad(cur.m+1)}-${pad(dd)}`;
+                      const rec = byDate[key]; const c = rec ? TONE[rec.status] : null;
+                      return (
+                        <div key={i} title={rec?LABEL[rec.status]:''} style={{ aspectRatio:"1/1", display:"flex", alignItems:"center", justifyContent:"center", fontSize:12.5, borderRadius:8,
+                          color: c || "var(--text-2)", fontWeight: rec?700:400,
+                          background: rec ? `color-mix(in oklch, ${c} 16%, transparent)` : "transparent",
+                          outline: key===todayKey ? "1.5px solid var(--primary)" : "none", outlineOffset:-1.5 }}>{dd}</div>
+                      );
+                    })}
+                  </div>
+                  <div style={{ display:"flex", gap:14, justifyContent:"center", marginTop:12, fontSize:11.5, color:"var(--text-3)" }}>
+                    {[['present','มา'],['absent','ขาด'],['leave','ลา']].map(([k,lb])=>(
+                      <span key={k} style={{ display:"inline-flex", alignItems:"center", gap:5 }}><span style={{ width:9, height:9, borderRadius:3, background:TONE[k] }}/>{lb}</span>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display:"flex", flexDirection:"column", gap:8, maxHeight:280, overflowY:"auto" }}>
+                  {recs.map((a,i)=>{
+                    const d = a.date ? new Date(a.date+'T00:00:00') : null;
+                    const dateLabel = d ? d.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:'2-digit'}) : a.date;
+                    return (
+                      <div key={i} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13.5 }}>
+                        <span style={{ width:8, height:8, borderRadius:"50%", background:TONE[a.status]||'var(--text-3)', flexShrink:0 }}></span>
+                        <span style={{ width:82, color:"var(--text-3)", flexShrink:0 }}>{dateLabel}</span>
+                        <span style={{ flex:1, color: a.status==='present'?'':'var(--text-2)' }}>{LABEL[a.status]||a.status}</span>
+                        {a.points_awarded>0 && <span style={{ fontSize:11.5, color:"var(--primary-ink)", fontWeight:600 }}>+{a.points_awarded}pt</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+            );
+          })()}
 
           {/* ── DEVELOPMENT ASSESSMENT ── */}
           <div className="section-title" style={{ fontSize:15, margin:"18px 0 10px", display:"flex", alignItems:"center", justifyContent:"space-between" }}>
