@@ -4,8 +4,14 @@
     {
       "name": "static",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "4178"],
-      "port": 4178
+      "runtimeArgs": ["-m", "http.server", "4182"],
+      "port": 4182
+    },
+    {
+      "name": "dist",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["-m", "http.server", "4183", "--directory", "dist"],
+      "port": 4183
     }
   ]
 }

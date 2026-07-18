@@ -7,10 +7,19 @@ which publicly exposed `/server/src/*` (the API source). Always deploy the
 **built** `dist/` directory, which contains only public frontend files.
 
 ```bash
+# one-time: install build deps (Babel for the JSX precompile)
+cd scripts && npm install && cd ..
+
 # from repo root
-node scripts/build-pages.mjs        # assembles ./dist (allow-list only)
+node scripts/build-pages.mjs        # assembles ./dist (allow-list only) + precompiles JSX
 npx wrangler pages deploy dist --project-name skooldee --branch=master
 ```
+
+The build also **precompiles all `text/babel` JSX** (app.html + demo.html) into
+`assets/app.build.js?v=<hash>` and strips babel-standalone from the deployed
+pages — production loads no Babel and compiles nothing in the browser. Local
+dev is unchanged: the source pages still use Babel standalone, so editing a
+`.jsx` file needs no build step when previewing the repo root.
 
 `scripts/build-pages.mjs` copies only: every root `*.html`, `assets/`,
 `functions/`, `screenshots/`, `_headers`, `_redirects`, `favicon.svg`,

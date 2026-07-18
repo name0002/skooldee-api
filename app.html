@@ -7,6 +7,12 @@
   <meta name="robots" content="noindex, nofollow"/>
   <meta name="theme-color" content="#111111"/>
   <link rel="icon" href="favicon.svg" type="image/svg+xml"/>
+  <!-- PWA: manifest + icons (Android install / Play Store TWA) -->
+  <link rel="manifest" href="manifest.json"/>
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png"/>
+  <meta name="mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black"/>
+  <meta name="apple-mobile-web-app-title" content="skooldee"/>
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;500;600;700;800&family=Instrument+Sans:wght@400;500;600;700&family=Work+Sans:wght@400;500;600;700&family=DM+Mono:wght@400;500&family=IBM+Plex+Sans+Thai:wght@300;400;500;600;700&family=Noto+Sans+Thai:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&family=Prompt:wght@400;500;600;700&family=Kanit:wght@400;500;600;700&family=Mitr:wght@400;500;600;700&display=swap" rel="stylesheet"/>
@@ -18,6 +24,9 @@
 
   <!-- site config (provides window.CLASSDEE.API_URL) -->
   <script src="assets/site.js"></script>
+  <!-- i18n: window.t() + language toggle (TH default, EN opt-in). Loads before JSX. -->
+  <script src="assets/i18n.js"></script>
+  <script src="assets/i18n.en.js"></script>
   <!-- API client must load before JSX (no Babel needed) -->
   <script src="assets/api.js"></script>
   <!-- QR generator (self-hosted, MIT) — exposes window.qrcode; used for the LINE OA QR -->
@@ -43,5 +52,14 @@
   <!-- in-app "how to use skooldee" help assistant — independent of the React tree -->
   <script>window.SKOOLDEE_CHAT = { mode: 'app' };</script>
   <script src="assets/chatbot.js"></script>
+
+  <!-- PWA: service worker (offline shell + cache CDN ที่ล็อกเวอร์ชัน) -->
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('sw.js').catch(function () {});
+      });
+    }
+  </script>
 </body>
 </html>

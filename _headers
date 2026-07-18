@@ -9,6 +9,13 @@
 /assets/*
   Cache-Control: public, max-age=0, must-revalidate
 
+# PWA: the service worker and manifest must never be served stale, or users
+# keep running an old SW/app version for hours after a deploy.
+/sw.js
+  Cache-Control: public, max-age=0, must-revalidate
+/manifest.json
+  Cache-Control: public, max-age=0, must-revalidate
+
 /demo.html
   X-Robots-Tag: noindex
 

@@ -1,0 +1,10 @@
+{
+  "name": "skooldee-build",
+  "private": true,
+  "description": "Build-time deps for scripts/build-pages.mjs (JSX precompile). Not deployed.",
+  "type": "module",
+  "dependencies": {
+    "@babel/core": "^7.29.0",
+    "@babel/preset-react": "^7.27.1"
+  }
+}
