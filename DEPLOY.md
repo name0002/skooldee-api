@@ -49,3 +49,25 @@ Otherwise cached entries expire on their own within ~4 hours (`max-age=14400`).
 cd server
 railway up --detach
 ```
+
+Run from `server/`, **never the repo root** — there is no root `package.json`, so
+`railway up` at root builds the wrong thing. Config is in `server/railway.toml`
+(startCommand `node src/index.js`, healthcheck `/api/health`). Build+deploy takes
+~1–2 min. The schema auto-migrates on boot (`index.js` calls `initSchema()`), so
+column additions in `db.js` need no manual migrate step.
+
+> ⚠️ **Order trap:** after `cd server && railway up`, the shell is still inside
+> `server/`. If you then deploy the frontend from there, `wrangler` uploads
+> `server/` to Cloudflare and kills the www→apex redirect. Always `cd` back to the
+> repo root before the frontend deploy.
+
+## Verifying a deploy landed
+
+- **Backend:** `railway status` should read `● Online` with no "Building/Deploying"
+  suffix, then `curl -s https://skooldee-api-production.up.railway.app/api/health`
+  → `{"ok":true,...}`. For a behavioural check, hit a route only the new code has.
+- **Frontend:** `curl -sL https://skooldee.com/<page>` and grep for the new markup.
+  A new deployment does **not** purge already-cached responses on the custom domain
+  — see "Purging the CDN cache" above if you need the change live immediately.
+
+Both layers are **manual** — `git push` deploys nothing on its own.
