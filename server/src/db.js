@@ -539,6 +539,8 @@ export function initSchema() {
   // 'booking') vs ones an admin added by hand (NULL).
   addCol('ALTER TABLE enrollment_requests ADD COLUMN student_id INTEGER');
   addCol('ALTER TABLE students ADD COLUMN lead_source TEXT');
+  // reusable homework template library, per school: [{title, detail, cat}]
+  addCol('ALTER TABLE schools ADD COLUMN homework_templates_json TEXT');
   // backfill existing leads: the sign-up lead shares the owner's email → resolve its school
   try {
     run(`UPDATE leads SET school_id = (

@@ -31,7 +31,7 @@ const parseGoals = (json) => {
 
 // GET /api/schools — current school profile
 r.get('/', wrap((req, res) => {
-  const school = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, line_oa_basic_id, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session, created_at FROM schools WHERE id = ?', req.schoolId);
+  const school = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, line_oa_basic_id, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, homework_templates_json, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session, created_at FROM schools WHERE id = ?', req.schoolId);
   if (!school) throw bad('school not found', 404);
   // never expose raw LINE credentials — only whether they are configured
   const { line_token, line_secret, notify_prefs, rooms_json, show_assessments_to_parents, show_course_no_to_parents, slip_enabled, goals_json, no_show_deducts_session, ...safe } = school;
@@ -143,6 +143,27 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
     const t = String(req.body.homework_message_template || '').slice(0, 1000).trim();
     sets.push('homework_message_template = ?'); vals.push(t || null);
   }
+  // reusable homework templates: [{title, detail, cat}] — dedupe by title, cap counts + lengths
+  if (req.body.homework_templates_json !== undefined) {
+    let clean = null;
+    const raw = req.body.homework_templates_json;
+    if (Array.isArray(raw)) {
+      const seen = new Set();
+      const out = [];
+      for (const t of raw) {
+        if (!t || typeof t !== 'object') continue;
+        const title = String(t.title || '').trim().slice(0, 120);
+        if (!title) continue;
+        const key = title.toLowerCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ title, detail: String(t.detail || '').trim().slice(0, 500), cat: t.cat ? String(t.cat).slice(0, 40) : null });
+        if (out.length >= 40) break;
+      }
+      clean = out;
+    }
+    sets.push('homework_templates_json = ?'); vals.push(clean && clean.length ? JSON.stringify(clean) : null);
+  }
   if (req.body.line_welcome_enabled !== undefined) {
     sets.push('line_welcome_enabled = ?'); vals.push(req.body.line_welcome_enabled ? 1 : 0);
   }
@@ -183,7 +204,7 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
   }
   if (!sets.length) throw bad('no fields to update');
   run(`UPDATE schools SET ${sets.join(', ')} WHERE id = ?`, ...vals, req.schoolId);
-  const s = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session FROM schools WHERE id = ?', req.schoolId);
+  const s = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, homework_templates_json, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session FROM schools WHERE id = ?', req.schoolId);
   const { line_token: lt, line_secret: ls, notify_prefs: np, rooms_json: rj, show_assessments_to_parents: sap, show_course_no_to_parents: scp, slip_enabled: se, goals_json: gj, no_show_deducts_session: nsd, ...safe } = s;
   let prefs = {};
   try { prefs = np ? JSON.parse(np) : {}; } catch { prefs = {}; }
