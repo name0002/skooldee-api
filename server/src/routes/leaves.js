@@ -3,7 +3,7 @@ import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm } from '../util.js';
 import { requireRole } from '../auth.js';
 import { pushToParent, pushToTeacher } from '../line-push.js';
-import { tplAdminAlert, emailSchoolAdmins } from '../email.js';
+import { alertSchoolAdmins } from '../email.js';
 
 const r = Router();
 
@@ -79,7 +79,7 @@ r.post('/', wrap((req, res) => {
     const LEAVE_LABEL = { sick: 'ลาป่วย', personal: 'ลากิจ', other: 'อื่นๆ' };
     const school = get('SELECT name FROM schools WHERE id = ?', sid);
     const range = start === end ? thDate(start) : `${thDate(start)} – ${thDate(end)}`;
-    emailSchoolAdmins(sid, tplAdminAlert({
+    alertSchoolAdmins(sid, {
       subject: `🙏 คำขอลาใหม่: ${created.teacher_name} (${range}) — ${(school && school.name) || 'โรงเรียน'}`,
       title: '🙏 มีคำขอลาใหม่รออนุมัติ',
       intro: `ครูส่งคำขอลาผ่านระบบของ ${(school && school.name) || 'โรงเรียน'}`,
@@ -91,7 +91,7 @@ r.post('/', wrap((req, res) => {
       ],
       ctaLabel: 'พิจารณาคำขอลา →',
       hint: 'เมื่ออนุมัติ ระบบจะงดคลาสของครูในช่วงวันลาและแจ้งผู้ปกครองให้อัตโนมัติ',
-    })).catch(() => {});
+    }).catch(() => {});
   }
 }));
 

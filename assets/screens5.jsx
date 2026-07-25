@@ -1839,6 +1839,7 @@ function LineSettingsSection({ showToast }){
   const [bot, setBot]       = useState(null);
   const [prefs, setPrefs]   = useState({});
   const [teachers, setTeachers] = useState([]);
+  const [staff, setStaff]   = useState([]);   // owner/admin users (for LINE admin-alert linking)
   const [contactPhone, setContactPhone] = useState('');
   const [oaUrl, setOaUrl]   = useState('');
   const [savingContact, setSavingContact] = useState(false);
@@ -1883,6 +1884,11 @@ function LineSettingsSection({ showToast }){
       .catch(()=> setConfigured(false));
     if(window.API && window.API.teachers){
       window.API.teachers().then(t=>{ if(Array.isArray(t)) setTeachers(t); }).catch(()=>{});
+    }
+    if(window.API && window.API.listUsers){
+      window.API.listUsers().then(u=>{
+        if(Array.isArray(u)) setStaff(u.filter(x=> x.role==='owner' || x.role==='admin'));
+      }).catch(()=>{});
     }
   }, []);
 
@@ -2253,6 +2259,31 @@ function LineSettingsSection({ showToast }){
           ))}
           <div style={{ marginTop:12, fontSize:12.5, color:'var(--text-3)', lineHeight:1.55 }}>
             💡 ครูใช้ QR เพิ่มเพื่อน OA (ด้านบน) เหมือนผู้ปกครอง แล้วพิมพ์รหัสครูของตัวเองส่งในแชต
+          </div>
+        </SettingsCard>
+      )}
+
+      {/* admin/owner link codes — each owner/admin sends this to the OA to receive admin alerts on LINE */}
+      {configured && (
+        <SettingsCard title="รหัสเชื่อม LINE ของเจ้าของ/แอดมิน" sub="ให้เจ้าของและแอดมินแอด Official Account แล้วส่ง 'รหัส' ของตัวเองในแชต เพื่อรับแจ้งเตือนสำหรับผู้ดูแล (ใบสมัคร/สลิป/ครูขอลา/ขอเรียนชดเชย ฯลฯ) ทาง LINE เพิ่มจากอีเมล">
+          {staff.length===0 ? (
+            <div style={{ fontSize:13, color:'var(--text-3)', padding:'6px 0' }}>ยังไม่มีบัญชีเจ้าของ/แอดมิน</div>
+          ) : staff.map(u=>(
+            <div key={u.id} style={{ display:'flex', alignItems:'center', gap:12, padding:'11px 2px', borderBottom:'1px solid var(--border)' }}>
+              <div style={{ flex:1, minWidth:0 }}>
+                <div style={{ fontWeight:600, fontSize:13.5 }}>{u.name} <span style={{ fontWeight:400, fontSize:11.5, color:'var(--text-3)' }}>({u.role==='owner'?'เจ้าของ':'แอดมิน'})</span></div>
+                <div style={{ fontSize:12, color: u.line_linked?'#06a046':'var(--text-3)', marginTop:2 }}>
+                  {u.line_linked ? '✓ เชื่อม LINE แล้ว' : 'ยังไม่ได้เชื่อม'}
+                </div>
+              </div>
+              {u.line_link_code && <>
+                <code style={{ ...codeBox, fontSize:13, fontWeight:700, letterSpacing:'.04em' }}>{u.line_link_code}</code>
+                <button className="btn btn-sm" style={{ fontSize:12.5 }} onClick={()=>copy(u.line_link_code)}>คัดลอก</button>
+              </>}
+            </div>
+          ))}
+          <div style={{ marginTop:12, fontSize:12.5, color:'var(--text-3)', lineHeight:1.55 }}>
+            💡 เจ้าของ/แอดมินใช้ QR เพิ่มเพื่อน OA (ด้านบน) เหมือนผู้ปกครอง แล้วพิมพ์รหัสของตัวเองส่งในแชต — จะได้รับทั้งอีเมลและ LINE
           </div>
         </SettingsCard>
       )}

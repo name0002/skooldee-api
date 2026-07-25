@@ -6,7 +6,7 @@ import { pushRaw, notifyPlatformOwner, pushToParent } from './line-push.js';
 import { applyDiscount } from './routes/finance.js';
 import { nearLimitInfo, courseExpiryInfo } from './util.js';
 import { planAllows } from './plans.js';
-import { emailSchoolAdmins, tplAdminAlert } from './email.js';
+import { alertSchoolAdmins } from './email.js';
 
 const TARGET_HOUR = Number(process.env.DAILY_NOTIFY_HOUR || 7); // Asia/Bangkok local hour
 const TICK_MS = 5 * 60 * 1000; // re-check every 5 minutes
@@ -198,7 +198,7 @@ export async function runDaily(now) {
       intro = `ช่วงทดลองใช้ฟรีของ ${sch.name} สิ้นสุดเมื่อวันที่ ${thai(exp)} — ขณะนี้ผู้ปกครองและครูไม่ได้รับแจ้งเตือน LINE แล้ว และไม่สามารถเพิ่มนักเรียนใหม่ได้ ข้อมูลทั้งหมดยังอยู่ครบ อัปเกรดเมื่อไหร่ก็ใช้งานต่อได้ทันที`;
     } else continue;
 
-    emailSchoolAdmins(sch.id, tplAdminAlert({
+    alertSchoolAdmins(sch.id, {
       subject, title, intro,
       rows: [
         ['วันหมดอายุ', thai(exp)],
@@ -208,7 +208,7 @@ export async function runDaily(now) {
       ctaLabel: 'เลือกแพ็กเกจ →',
       ctaUrl: `${APP_URL}/app.html`,
       hint: 'อัปเกรดได้ในแอป: ตั้งค่า → แพ็กเกจของฉัน (ชำระผ่านบัตรได้ทันที)',
-    })).catch(() => {});
+    }).catch(() => {});
   }
 
   // 5) usage-based recurring auto-billing (runs for ALL schools, not just LINE ones)

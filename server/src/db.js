@@ -506,6 +506,18 @@ export function initSchema() {
       run('UPDATE teachers SET link_code = ? WHERE id = ?', 'T' + crypto.randomBytes(3).toString('hex').toUpperCase(), t.id);
     }
   } catch {}
+  // owner/admin LINE linking (parallel to the teacher flow): an owner/admin adds the
+  // school's OA and sends their personal line_link_code to receive admin alerts on LINE.
+  addCol('ALTER TABLE users ADD COLUMN line_user_id TEXT');
+  addCol('ALTER TABLE users ADD COLUMN line_link_code TEXT');
+  // backfill codes for existing owner/admin users (prefix ADM- so the webhook can tell
+  // them apart from student referral (MARI-), teacher (T######) and platform-owner (OWN-) codes)
+  try {
+    const urows = all("SELECT id FROM users WHERE role IN ('owner','admin') AND (line_link_code IS NULL OR line_link_code = '')");
+    for (const u of urows) {
+      run('UPDATE users SET line_link_code = ? WHERE id = ?', 'ADM-' + crypto.randomBytes(3).toString('hex').toUpperCase(), u.id);
+    }
+  } catch {}
   // leads belong to the school created at sign-up (scoped per-tenant for the leads list)
   addCol('ALTER TABLE leads ADD COLUMN school_id INTEGER');
   // alternate payment channel: a merchant link (e.g. Payso) shown to parents alongside the QR

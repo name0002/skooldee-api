@@ -1,4 +1,4 @@
-import { get } from './db.js';
+import { get, all } from './db.js';
 import { planAllows } from './plans.js';
 
 /**
@@ -88,6 +88,24 @@ export async function maybeNotifyTeacher(schoolId, teacherId, eventKey, text) {
     if (!t || !t.line_user_id) return;
     await pushRaw(school.line_token, t.line_user_id, text);
   } catch { /* swallow */ }
+}
+
+/**
+ * Push an admin alert to every owner/admin of a school who has linked their LINE.
+ * Mirrors the email admin alerts (emailSchoolAdmins) on the LINE channel. Gated the
+ * same way as the parent/teacher pushes: needs a token, a paid plan, and a linked
+ * recipient. Never throws — must not block the core action (slip/leave/enrollment).
+ */
+export async function notifySchoolAdmins(schoolId, text) {
+  try {
+    const school = get('SELECT line_token, plan, plan_expires FROM schools WHERE id = ?', schoolId);
+    if (!school || !school.line_token) return;
+    if (!planAllows(school, 'line')) return;
+    const admins = all(
+      "SELECT line_user_id FROM users WHERE school_id = ? AND role IN ('owner','admin') AND line_user_id IS NOT NULL AND line_user_id != ''",
+      schoolId);
+    for (const a of admins) await pushRaw(school.line_token, a.line_user_id, text);
+  } catch { /* swallow — notifications must never break the core action */ }
 }
 
 /**

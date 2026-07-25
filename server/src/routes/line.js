@@ -120,17 +120,27 @@ r.post('/webhook/:schoolId', async (req, res) => {
       // changes, trial expiry, payment failures) through this school's own LINE channel.
       const ownerLinking = code.startsWith('OWN-') && school.owner_link_code &&
         code === String(school.owner_link_code).toUpperCase();
+      // admin link codes are prefixed "ADM-" → an owner/admin (users table) linking their
+      // personal LINE to receive the same admin alerts they get by email (slip/leave/etc.)
+      const admin = (!ownerLinking && code.startsWith('ADM-'))
+        ? get("SELECT id, name FROM users WHERE school_id = ? AND UPPER(line_link_code) = ? AND role IN ('owner','admin')", sid, code)
+        : null;
       // teacher link codes are prefixed "T" → try teachers first for those
-      const teacher = (!ownerLinking && code.startsWith('T'))
+      const teacher = (!ownerLinking && !admin && code.startsWith('T'))
         ? get('SELECT id, name FROM teachers WHERE school_id = ? AND UPPER(link_code) = ?', sid, code)
         : null;
-      const stu = (ownerLinking || teacher) ? null : get(
+      const stu = (ownerLinking || admin || teacher) ? null : get(
         'SELECT id, name, nickname FROM students WHERE school_id = ? AND UPPER(referral_code) = ?',
         sid, code);
       if (ownerLinking) {
         run('UPDATE schools SET owner_line_id = ?, owner_link_code = NULL WHERE id = ?', userId, sid);
         await reply(school.line_token, ev.replyToken,
           'เชื่อมต่อสำเร็จ ✓\n\nคุณจะได้รับแจ้งเตือนระบบผ่าน LINE นี้ เมื่อมีโรงเรียนสมัครใหม่ อัพเกรด/ดาวน์เกรดแพ็ค trial ใกล้หมดอายุ หรือการชำระเงินล้มเหลวค่ะ 🔔');
+      } else if (admin) {
+        run('UPDATE users SET line_user_id = ? WHERE id = ?', userId, admin.id);
+        const defaultMsg = `เชื่อมต่อสำเร็จ ✓\n\nคุณ${admin.name} จะได้รับแจ้งเตือนสำหรับผู้ดูแล (ใบสมัครใหม่ สลิปโอนเงิน ครูขอลา คำขอเรียนชดเชย ฯลฯ) ผ่าน LINE นี้แล้วค่ะ 🔔`;
+        const msg = school.line_welcome_enabled && school.line_welcome_message ? school.line_welcome_message : defaultMsg;
+        await reply(school.line_token, ev.replyToken, msg);
       } else if (teacher) {
         run('UPDATE teachers SET line_user_id = ? WHERE id = ?', userId, teacher.id);
         const defaultMsg = `เชื่อมต่อสำเร็จ ✓\n\nครู${teacher.name} จะได้รับแจ้งเตือนตารางสอนและข่าวสารผ่าน LINE นี้แล้วค่ะ 🎉`;

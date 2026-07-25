@@ -3,7 +3,7 @@ import { get, run } from '../db.js';
 import { wrap, bad } from '../util.js';
 import { requireAuth } from '../auth.js';
 import { notifyPlatformOwner } from '../line-push.js';
-import { emailSchoolAdmins, tplAdminAlert } from '../email.js';
+import { alertSchoolAdmins } from '../email.js';
 import { PLANS } from '../plans.js';
 import Stripe from 'stripe';
 
@@ -11,11 +11,11 @@ const APP_URL = process.env.APP_URL || 'https://skooldee.com';
 // Email the school's own owner/admins about a billing event (fire-and-forget —
 // the Stripe webhook must always answer fast and never fail on a mail problem).
 function emailBillingAlert(schoolId, tpl) {
-  emailSchoolAdmins(schoolId, tplAdminAlert({
+  alertSchoolAdmins(schoolId, {
     ...tpl,
     ctaUrl: `${APP_URL}/app.html`,
     hint: tpl.hint || 'จัดการการชำระเงิน/บัตรได้ในแอป: ตั้งค่า → แพ็กเกจของฉัน → จัดการการชำระเงิน (Stripe)',
-  })).catch(() => {});
+  }).catch(() => {});
 }
 
 const r = Router();

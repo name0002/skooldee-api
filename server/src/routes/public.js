@@ -2,8 +2,8 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { all, get, run } from '../db.js';
 import { wrap, bad, hhmm, minutesUntilBkk } from '../util.js';
-import { tplNewEnrollment, tplAdminAlert, emailSchoolAdmins } from '../email.js';
-import { maybeNotifyTeacher, pushToParent } from '../line-push.js';
+import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email.js';
+import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
 import { planAllows } from '../plans.js';
 
 const r = Router();
@@ -314,7 +314,7 @@ r.post('/invoice-slip', wrap(async (req, res) => {
   // open the finance page. Must never block or fail the parent's submission.
   const school = get('SELECT name FROM schools WHERE id = ?', s.school_id);
   const amountTxt = `฿${Number(inv.amount || 0).toLocaleString()}`;
-  emailSchoolAdmins(s.school_id, tplAdminAlert({
+  alertSchoolAdmins(s.school_id, {
     subject: `💰 สลิปใหม่รอตรวจสอบ: น้อง${s.nickname || s.name} ${amountTxt} — ${(school && school.name) || 'โรงเรียน'}`,
     title: '💰 มีสลิปโอนเงินใหม่รอตรวจสอบ',
     intro: `ผู้ปกครองแนบสลิปชำระเงินผ่านหน้าผู้ปกครองของ ${(school && school.name) || 'โรงเรียน'}`,
@@ -325,7 +325,7 @@ r.post('/invoice-slip', wrap(async (req, res) => {
     ],
     ctaLabel: 'ตรวจสอบสลิป →',
     hint: 'เปิดเมนู "การเงิน" เพื่อดูสลิปและกดยืนยันหรือปฏิเสธ',
-  })).catch(() => {});
+  }).catch(() => {});
 }));
 
 /**
@@ -436,6 +436,17 @@ async function notifyNewEnrollment(school, data) {
     studentName: data.studentName, parentName: data.parentName,
     phone: data.phone, lineId: data.lineId, category: catLabel, note: data.note,
   }));
+  // also alert linked owner/admins on LINE (tplNewEnrollment is email-only, so build the text here)
+  notifySchoolAdmins(school.id, [
+    '🎓 มีผู้สมัครเรียนใหม่!',
+    '',
+    `นักเรียน: ${data.studentName}`,
+    `ผู้ปกครอง: ${data.parentName || '-'}`,
+    `เบอร์โทร: ${data.phone || '-'}`,
+    `วิชาที่สนใจ: ${catLabel || '-'}`,
+    '',
+    'เปิดเมนู "นักเรียน → ผู้สมัคร" เพื่อรับเข้าเรียนหรือปฏิเสธ',
+  ].join('\n')).catch(() => {});
 }
 
 // ============================================================================
@@ -631,7 +642,7 @@ r.post('/book/makeup-request', wrap((req, res) => {
   const school = get('SELECT name, categories_json FROM schools WHERE id = ?', student.school_id);
   const label = catLabeller(school || {});
   const dayName = DOW[(new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7] || '';
-  emailSchoolAdmins(student.school_id, tplAdminAlert({
+  alertSchoolAdmins(student.school_id, {
     subject: `🗓️ คำขอเรียนชดเชยใหม่: น้อง${student.nickname || student.name} — ${(school && school.name) || 'โรงเรียน'}`,
     title: '🗓️ มีคำขอเรียนชดเชยใหม่รออนุมัติ',
     intro: `ผู้ปกครองส่งคำขอเรียนชดเชยผ่านหน้าจองคลาสของ ${(school && school.name) || 'โรงเรียน'}`,
@@ -644,7 +655,7 @@ r.post('/book/makeup-request', wrap((req, res) => {
     ],
     ctaLabel: 'พิจารณาคำขอ →',
     hint: 'เปิดเมนู "ตารางเรียน" ส่วนคำขอเรียนชดเชย เพื่อกดอนุมัติหรือปฏิเสธ',
-  })).catch(() => {});
+  }).catch(() => {});
 }));
 
 // POST /api/public/book/makeup-request/cancel — a parent withdraws their own PENDING request.

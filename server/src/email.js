@@ -9,6 +9,7 @@
  */
 
 import { all } from './db.js';
+import { notifySchoolAdmins } from './line-push.js';
 
 const API_KEY   = process.env.RESEND_API_KEY;
 const FROM_ADDR = process.env.EMAIL_FROM || 'skooldee <noreply@skooldee.com>';
@@ -52,6 +53,25 @@ export async function emailSchoolAdmins(schoolId, tpl) {
     try { await sendEmail({ to: a.email, subject: tpl.subject, html: tpl.html }); }
     catch (e) { console.warn('[email] admin alert failed →', a.email, '—', e && e.message); }
   }
+}
+
+/**
+ * Send an admin alert on BOTH channels: email (every owner/admin) and LINE (those who
+ * linked their LINE). `opts` is the same shape tplAdminAlert takes; pass `lineText` to
+ * override the auto-built LINE body (derived from title + rows otherwise). Fire-and-forget:
+ * each channel is independently swallowed so one failing never blocks the other or the caller.
+ */
+export async function alertSchoolAdmins(schoolId, opts) {
+  try { await emailSchoolAdmins(schoolId, tplAdminAlert(opts)); }
+  catch (e) { console.warn('[alert] email failed —', e && e.message); }
+  const text = opts.lineText || [
+    opts.title,
+    '',
+    ...(opts.rows || []).map(([k, v]) => `${k}: ${v == null ? '-' : v}`),
+    '',
+    `เปิดแอป: ${opts.ctaUrl || 'https://skooldee.com/app'}`,
+  ].join('\n');
+  try { await notifySchoolAdmins(schoolId, text); } catch { /* swallow */ }
 }
 
 // ─────────────── Email templates ───────────────
