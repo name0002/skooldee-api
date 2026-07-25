@@ -25,8 +25,12 @@ function hwSaveTemplates(arr){
   });
   const capped=clean.slice(0,40);
   DATA._schoolRaw = Object.assign({}, DATA._schoolRaw||{}, { homework_templates_json: JSON.stringify(capped) });
-  if(typeof DATA.updateSchool==="function"){ DATA.updateSchool({ homework_templates_json: capped }).catch(e=>console.warn("[hwSaveTemplates]",e)); }
-  else { try{ localStorage.setItem("mari_hw_templates", JSON.stringify(capped)); }catch(e){} }
+  // dedicated endpoint is gated by homework:manage, so teachers (not just owner/admin) can save
+  if(DATA._isLiveMode && window.API && window.API.saveHomeworkTemplates){
+    window.API.saveHomeworkTemplates(capped).catch(e=>console.warn("[hwSaveTemplates]",e));
+  } else {
+    try{ localStorage.setItem("mari_hw_templates", JSON.stringify(capped)); }catch(e){}
+  }
   bumpData();
   return capped;
 }

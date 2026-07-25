@@ -143,27 +143,8 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
     const t = String(req.body.homework_message_template || '').slice(0, 1000).trim();
     sets.push('homework_message_template = ?'); vals.push(t || null);
   }
-  // reusable homework templates: [{title, detail, cat}] — dedupe by title, cap counts + lengths
-  if (req.body.homework_templates_json !== undefined) {
-    let clean = null;
-    const raw = req.body.homework_templates_json;
-    if (Array.isArray(raw)) {
-      const seen = new Set();
-      const out = [];
-      for (const t of raw) {
-        if (!t || typeof t !== 'object') continue;
-        const title = String(t.title || '').trim().slice(0, 120);
-        if (!title) continue;
-        const key = title.toLowerCase();
-        if (seen.has(key)) continue;
-        seen.add(key);
-        out.push({ title, detail: String(t.detail || '').trim().slice(0, 500), cat: t.cat ? String(t.cat).slice(0, 40) : null });
-        if (out.length >= 40) break;
-      }
-      clean = out;
-    }
-    sets.push('homework_templates_json = ?'); vals.push(clean && clean.length ? JSON.stringify(clean) : null);
-  }
+  // homework template library is written via PUT /api/homework/templates (teacher-accessible),
+  // not here — this route stays owner/admin-only for the sensitive school settings.
   if (req.body.line_welcome_enabled !== undefined) {
     sets.push('line_welcome_enabled = ?'); vals.push(req.body.line_welcome_enabled ? 1 : 0);
   }

@@ -67,6 +67,30 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
   res.status(201).json({ ...hw, line });
 }));
 
+// PUT /api/homework/templates — replace the school's reusable homework template library.
+// Gated by homework:manage (NOT owner/admin) so any teacher who can assign homework can
+// curate the library, without exposing the rest of the school settings (PATCH /api/schools).
+r.put('/templates', canManage, requireFeature('homework', 'การบ้านใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน'), wrap((req, res) => {
+  const raw = req.body.templates;
+  const seen = new Set();
+  const clean = [];
+  if (Array.isArray(raw)) {
+    for (const t of raw) {
+      if (!t || typeof t !== 'object') continue;
+      const title = String(t.title || '').trim().slice(0, 120);
+      if (!title) continue;
+      const key = title.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      clean.push({ title, detail: String(t.detail || '').trim().slice(0, 500), cat: t.cat ? String(t.cat).slice(0, 40) : null });
+      if (clean.length >= 40) break;
+    }
+  }
+  const json = clean.length ? JSON.stringify(clean) : null;
+  run('UPDATE schools SET homework_templates_json = ? WHERE id = ?', json, req.schoolId);
+  res.json({ homework_templates_json: json, templates: clean });
+}));
+
 r.patch('/:id', canManage, wrap((req, res) => {
   const h = get('SELECT * FROM homework WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!h) throw bad('homework not found', 404);

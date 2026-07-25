@@ -119,6 +119,7 @@
     addHomework:    function (d)     { return req('/api/homework',                   { method: 'POST',   body: JSON.stringify(d) }); },
     patchHomework:  function (id, d) { return req('/api/homework/' + id,             { method: 'PATCH',  body: JSON.stringify(d) }); },
     deleteHomework: function (id)    { return req('/api/homework/' + id,             { method: 'DELETE' }); },
+    saveHomeworkTemplates: function (templates) { return req('/api/homework/templates', { method: 'PUT', body: JSON.stringify({ templates: templates }) }); },
     notifyLine:     function (d)     { return req('/api/notify/line',                { method: 'POST',   body: JSON.stringify(d) }); },
     addReferral:    function (d)     { return req('/api/referrals',                  { method: 'POST',   body: JSON.stringify(d) }); },
     patchReferral:  function (id, d) { return req('/api/referrals/' + id,            { method: 'PATCH',  body: JSON.stringify(d) }); },
