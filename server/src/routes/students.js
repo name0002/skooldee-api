@@ -1,11 +1,43 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { all, get, run, tierOf } from '../db.js';
-import { wrap, required, bad, nearLimitInfo, courseExpiryInfo, addDaysISO } from '../util.js';
+import { wrap, required, bad, nearLimitInfo, courseExpiryInfo, addDaysISO, todayBkk } from '../util.js';
 import { requirePage, ownStudentIds } from '../auth.js';
 import { effectivePlan, planAllows } from '../plans.js';
+import { applyDiscount } from './finance.js';
 
 const r = Router();
+
+// Record the money for a brand-new enrollment as an invoice, so it shows up in the
+// finance reports (the #1 gap: adding a student WITH a package granted sessions but
+// never recorded a sale). Unlike a renewal, the sessions were already set at creation
+// — so we DO NOT top them up here (that would double-count). An unpaid bill also
+// mirrors onto the student's balance_due so the "ยอดค้าง" column matches reality.
+// `bill`: { amount, status:'paid'|'unpaid', payment_method?, discount_type?, discount_value? }
+function createEnrollmentInvoice(sid, student, bill) {
+  const gross = Math.max(0, parseInt(bill && bill.amount) || 0);
+  if (gross <= 0) return null;
+  const validMethods = ['transfer', 'cash', 'qr', 'card'];
+  const method = validMethods.includes(bill.payment_method) ? bill.payment_method : 'transfer';
+  const { subtotal, dtype, dval, amount } = applyDiscount(gross, bill.discount_type, bill.discount_value);
+  const paid = bill.status === 'paid';
+  const category = student.category || null;
+  // IMPORTANT: leave package_id NULL. The sessions were already granted at student
+  // creation, so this bill is a plain record of the sale — NOT a renewal. Storing a
+  // package_id would make the finance /pay route top up the sessions a second time
+  // (verified: an unpaid enrollment bill would double 10 → 20 on payment).
+  const pkgId = null;
+  const note = (bill.note && String(bill.note).slice(0, 200)) || 'ค่าคอร์สแรกเข้า';
+  const res = run(
+    `INSERT INTO invoices (school_id, student_id, package_id, amount, status, note, payment_method,
+       subtotal, discount_type, discount_value, category, paid_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+    sid, student.id, pkgId, amount, paid ? 'paid' : 'unpaid', note, method,
+    subtotal, dtype, dval, category, paid ? todayBkk() : null);
+  // unpaid → the receivable belongs on the student's balance so both views agree
+  if (!paid) run('UPDATE students SET balance_due = balance_due + ? WHERE id = ? AND school_id = ?', amount, student.id, sid);
+  return Number(res.lastInsertRowid);
+}
 
 // Enforce the plan's student cap. Throws if adding `adding` students would exceed it.
 // The cap counts ACTIVE students only (status='active') — paused/inactive (graduated,
@@ -166,7 +198,13 @@ r.get('/:id', wrap((req, res) => {
 r.post('/', canManage, wrap((req, res) => {
   const b = required(req.body, ['name']);
   assertStudentCap(req.schoolId, 1);
-  res.status(201).json(insertStudent(req.schoolId, b));
+  const student = insertStudent(req.schoolId, b);
+  // optionally record the enrollment fee as an invoice (see createEnrollmentInvoice)
+  let invoiceId = null;
+  if (b.bill && b.bill.enabled) invoiceId = createEnrollmentInvoice(req.schoolId, student, b.bill);
+  // re-read so balance_due reflects an unpaid enrollment bill
+  const fresh = get('SELECT * FROM students WHERE id = ? AND school_id = ?', student.id, req.schoolId);
+  res.status(201).json({ ...fresh, _invoice_id: invoiceId });
 }));
 
 // PATCH /api/students/:id — partial update of editable fields

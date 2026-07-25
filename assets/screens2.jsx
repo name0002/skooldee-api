@@ -1523,6 +1523,17 @@ function AddStudentDrawer({ onClose, onSaved }){
   const [recurTime,setRecurTime] = useState('15:00');
   const [recurDur,setRecurDur]   = useState('60');
 
+  // optional enrollment invoice — records the sale so revenue shows in reports
+  const pkgPrice = (id)=>{ const p=pkgs.find(x=>String(x._dbId||x.id)===String(id)); return p?(Number(p.price)||0):0; };
+  const suggestedAmount = enrollments.reduce((a,e)=>a+pkgPrice(e.package_id),0);
+  const [bill,setBill]           = useState(true);
+  const [billAmount,setBillAmount] = useState('');   // '' = use suggested (package prices)
+  const [billStatus,setBillStatus] = useState('paid');
+  const [billMethod,setBillMethod] = useState('transfer');
+  const effAmount = billAmount!=='' ? Math.max(0,Number(billAmount)||0) : suggestedAmount;
+  // a prospect in the pipeline (สนใจ/ทดลอง) hasn't enrolled yet → no enrollment invoice
+  const billable = !['lead','trial_scheduled','trial_done','trial'].includes(f.status);
+
   const save = async()=>{
     if(!f.name.trim()) return;
     setBusy(true);
@@ -1551,6 +1562,10 @@ function AddStudentDrawer({ onClose, onSaved }){
       package_id: enrollments[0]?.package_id||null,
       sessions_total: enrollments.reduce((a,e)=>a+(Number(e.sessions)||0),0),
       sessions_remaining: enrollments.reduce((a,e)=>a+(Number(e.remaining)||0),0),
+      bill: (bill && billable && effAmount>0) ? {
+        enabled:true, amount:effAmount, status:billStatus, payment_method:billMethod,
+        note:'ค่าคอร์สแรกเข้า'+(enrollments[0]&&enrollments[0].category?(' · '+((DATA.CATS[enrollments[0].category]||{}).label||'')):''),
+      } : undefined,
     };
     try{
       if(DATA.addStudent){
@@ -1734,6 +1749,47 @@ function AddStudentDrawer({ onClose, onSaved }){
           <Icon n="plus" size={14}/> เพิ่มแพ็กเกจ (เรียนหลายวิชา)
         </button>
       </div>
+
+      {/* optional enrollment invoice — records the sale so revenue lands in reports */}
+      {billable && <label className="grp-toggle" style={{marginTop:4}}>
+        <input type="checkbox" checked={bill} onChange={e=>setBill(e.target.checked)} style={{width:18,height:18,accentColor:'var(--primary)'}}/>
+        <span><b>ออกใบแจ้งหนี้ค่าคอร์สให้อัตโนมัติ</b> <span style={{fontSize:11.5,color:'var(--text-3)'}}>(แนะนำ — เพื่อบันทึกรายได้เข้ารายงาน)</span></span>
+      </label>}
+      {billable && bill && (
+        <div style={{display:'flex',flexDirection:'column',gap:10,padding:'12px 14px',background:'var(--surface-2)',borderRadius:12,marginTop:2}}>
+          <div style={{display:'flex',gap:12,flexWrap:'wrap',alignItems:'flex-end'}}>
+            <div className="field" style={{flex:'1 1 130px',margin:0}}>
+              <label>ยอดเงิน (บาท)</label>
+              <input type="number" min={0} value={billAmount} placeholder={String(suggestedAmount)}
+                onChange={e=>setBillAmount(e.target.value)}/>
+              {billAmount==='' && suggestedAmount>0 && <div style={{fontSize:11,color:'var(--text-3)',marginTop:3}}>ราคาแพ็กเกจ {DATA.baht?DATA.baht(suggestedAmount):suggestedAmount}</div>}
+              {billAmount==='' && suggestedAmount===0 && <div style={{fontSize:11,color:'var(--warn)',marginTop:3}}>แพ็กเกจนี้ยังไม่ตั้งราคา — กรอกยอดเอง</div>}
+            </div>
+            <div style={{flex:'1 1 150px'}}>
+              <div style={{fontSize:11,color:'var(--text-3)',marginBottom:5}}>สถานะการชำระ</div>
+              <div style={{display:'flex',gap:6}}>
+                {[['paid','ชำระแล้ว'],['unpaid','ยังไม่ชำระ']].map(([k,l])=>(
+                  <button key={k} type="button" className={"chip"+(billStatus===k?" active":"")} onClick={()=>setBillStatus(k)}>{l}</button>
+                ))}
+              </div>
+            </div>
+          </div>
+          {billStatus==='paid' && (
+            <div className="field" style={{margin:0}}>
+              <label>ช่องทางชำระ</label>
+              <select value={billMethod} onChange={e=>setBillMethod(e.target.value)}>
+                <option value="transfer">โอนเงิน</option><option value="cash">เงินสด</option>
+                <option value="qr">QR Code</option><option value="card">บัตรเครดิต</option>
+              </select>
+            </div>
+          )}
+          <div style={{fontSize:11.5,color:'var(--text-3)'}}>
+            {billStatus==='paid'
+              ? '✓ บันทึกเป็นรายได้ทันที และแสดงในรายงานการเงิน'
+              : '• ตั้งเป็นยอดค้างชำระของนักเรียน — จะเป็นรายได้เมื่อกดรับเงินในเมนูการเงิน'}
+          </div>
+        </div>
+      )}
 
       {/* optional recurring weekly class */}
       <label className="grp-toggle" style={{marginTop:4}}>
