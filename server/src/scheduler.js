@@ -7,6 +7,7 @@ import { applyDiscount } from './routes/finance.js';
 import { nearLimitInfo, courseExpiryInfo } from './util.js';
 import { planAllows } from './plans.js';
 import { alertSchoolAdmins } from './email.js';
+import { holidayOn } from './routes/schedule.js';
 
 const TARGET_HOUR = Number(process.env.DAILY_NOTIFY_HOUR || 7); // Asia/Bangkok local hour
 const TICK_MS = 5 * 60 * 1000; // re-check every 5 minutes
@@ -69,11 +70,16 @@ export async function runDaily(now) {
   for (const school of schools) {
     const p = prefs(school);
 
+    // A school holiday closes the school for the day: the timetable still holds those
+    // recurring classes (holidays are non-destructive) but we must not tell a teacher to
+    // come in, or a parent that their child has class — the school itself declared it shut.
+    const todayHoliday = holidayOn(school.id, now.date);
+
     // 1) teacher daily teaching schedule
     if (p.t_daily) {
       const teachers = all("SELECT id, name, line_user_id FROM teachers WHERE school_id = ? AND line_user_id IS NOT NULL AND line_user_id != ''", school.id);
       for (const t of teachers) {
-        const slots = all(
+        const slots = todayHoliday ? [] : all(
           `SELECT sl.start_min, sl.end_min, sl.category, sl.room,
                   (SELECT GROUP_CONCAT(COALESCE(s.nickname, s.name), ', ')
                      FROM slot_students ss JOIN students s ON s.id = ss.student_id WHERE ss.slot_id = sl.id) AS students
@@ -83,7 +89,9 @@ export async function runDaily(now) {
         const head = `🗓️ ตารางสอนวันนี้ (${DOW[now.dow]} ${now.day} ${THAI_MON[now.monthIdx]})`;
         const body = slots.length
           ? slots.map((s) => `• ${hhmm(s.start_min)}–${hhmm(s.end_min)} ${s.students || s.category || ''}${s.room ? ` (${s.room})` : ''}`).join('\n')
-          : 'วันนี้ไม่มีคาบสอนค่ะ 😊';
+          : todayHoliday
+            ? `🏖️ วันนี้โรงเรียนหยุด (${todayHoliday.title}) — ไม่มีคาบสอนค่ะ`
+            : 'วันนี้ไม่มีคาบสอนค่ะ 😊';
         await pushRaw(school.line_token, t.line_user_id, `${head}\n${body}`);
       }
     }
@@ -103,13 +111,16 @@ export async function runDaily(now) {
     // 3) class-confirmation reminder — sent the morning BEFORE class (opt-in).
     if (p.confirm_1d) {
       const tmr = addDays(now, 1);
+      const tmrHoliday = holidayOn(school.id, tmr.date);
       const labelOf = catLabeller(school.categories_json);
       const kids = all(
         `SELECT id, name, nickname, line_user_id FROM students
           WHERE school_id = ? AND status = 'active' AND line_user_id IS NOT NULL AND line_user_id != ''`, school.id);
       for (const s of kids) {
-        // recurring weekly slots falling on tomorrow's weekday, minus any cancellation on that date
-        const slots = all(
+        // recurring weekly slots falling on tomorrow's weekday, minus any cancellation on
+        // that date — and none at all if tomorrow is a school holiday. A make-up booked
+        // ON the holiday is deliberate, so it still gets its confirmation ask.
+        const slots = tmrHoliday ? [] : all(
           `SELECT sl.start_min, sl.end_min, sl.category, sl.room, t.name AS teacher_name
              FROM slot_students ss
              JOIN schedule_slots sl ON sl.id = ss.slot_id

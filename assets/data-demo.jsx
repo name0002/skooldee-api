@@ -315,6 +315,32 @@ const ATT_STATUS = {
 function loadAttendance(){ try{ return JSON.parse(localStorage.getItem(PFX+"attend")||"{}"); }catch(e){ return {}; } }
 function saveAttendance(map){ localStorage.setItem(PFX+"attend", JSON.stringify(map)); }
 
+/* ---- school calendar day (Asia/Bangkok) --------------------------------------
+   Every "today" in the app must be the SAME calendar day the server stamps
+   (util.todayBkk / scheduler.bkkNow). new Date().toISOString() is UTC, so between
+   00:00 and 07:00 Bangkok it returns YESTERDAY — the check-in page listed today's
+   classes but saved every mark under yesterday's date. And local-time Date math in
+   UTC+7 is off by one when re-serialised through toISOString(): +1 day lands back on
+   the SAME date, -1 day skips one. So all date arithmetic below is done in UTC on a
+   date-only value, which is exact in every timezone. */
+function shiftDateISO(iso, days){
+  const d = new Date(String(iso).slice(0,10)+'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + (days||0));
+  return d.toISOString().slice(0,10);
+}
+function bkkDate(offsetDays){
+  const parts = new Intl.DateTimeFormat('en-CA',{ timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date());
+  const m = {}; parts.forEach(p=>{ m[p.type]=p.value; });
+  return shiftDateISO(`${m.year}-${m.month}-${m.day}`, offsetDays||0);
+}
+// weekday of a YYYY-MM-DD date as Mon=0..Sun=6 (matches schedule_slots.day_of_week)
+function dowOfISO(iso){ return (new Date(String(iso).slice(0,10)+'T00:00:00Z').getUTCDay()+6)%7; }
+// the school-wide holiday covering this date, or null (multi-day markers use end_date)
+function holidayOn(iso){
+  const ds = String(iso).slice(0,10);
+  return ((window.DATA && window.DATA.EVENTS) || []).find(e=> e.type==='holiday' && ds >= e.date && ds <= (e.end_date||e.date)) || null;
+}
+
 const NOW_KEY = "2026-06-03";
 const HW_STATUS = {
   pending: { label:"รอส่ง",    color:"var(--warn)",   soft:"var(--warn-soft)" },
@@ -437,6 +463,7 @@ window.DATA = { SCHOOL, CATS, TEACHERS, TEACHER_BY_CAT, COURSES, STUDENTS, STATU
   DAY_START, DAY_END, PX_PER_MIN, toMin, SLOT_TIMES, TODAY, INVOICES, PAY_STATUS, REVENUE, baht,
   PACKAGES_DEFAULT, loadPackages, savePackagePrice, NEAR_LIMIT, isNearEnding, nearEndingInfo, lineResultMsg, recipientWords, RECIPIENT_TYPES, HONORIFICS,
   updateStudent, findStudent, TODAY_KEY, TODAY_LABEL, ATT_STATUS, loadAttendance, saveAttendance,
+  bkkDate, shiftDateISO, dowOfISO, holidayOn,
   TIERS, tierOf, givePoints, ASSESS_CRITERIA:{}, SHOW_ASSESS_PARENTS:false, SHOW_COURSE_NO_PARENTS:false, PAYMENT_QR_IMAGE:null, SCHOOL_LOGO:null, ENROLLMENTS:[],
   listAssessments, addAssessment, deleteAssessment, NOW_KEY, HW_STATUS, HOMEWORK, addHomework, updateHomework, isOverdue, setNearLimit,
   evalTemplates, addEvalTemplate, patchEvalTemplate, deleteEvalTemplate, listEvaluations, submitEvaluation, deleteEvaluation,

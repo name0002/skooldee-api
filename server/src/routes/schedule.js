@@ -11,6 +11,17 @@ const canManage = requirePage('schedule', 'manage');
 // publishing self-service bookable sessions is an ACADEMY+ feature
 const canBook = requireFeature('booking', 'จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน');
 
+// The school-wide holiday covering `date`, or null. Multi-day markers span date..end_date.
+// Holidays stay NON-DESTRUCTIVE in the data — nothing is auto-cancelled, so the admin can
+// still see and reschedule those classes — but anything that SPEAKS to a parent or teacher
+// ("you have class tomorrow") or asks for a check-in must respect them. Announcing classes
+// on a day the school declared closed is the one thing a holiday must never allow.
+export const holidayOn = (schoolId, date) => get(
+  `SELECT * FROM calendar_events
+    WHERE school_id = ? AND type = 'holiday'
+      AND date <= ? AND COALESCE(end_date, date) >= ?
+    ORDER BY date LIMIT 1`, schoolId, date, date) || null;
+
 const withStudents = (slot) => {
   const students = all(
     `SELECT s.id, s.name, s.nickname FROM slot_students ss
@@ -80,8 +91,9 @@ r.get('/confirmations', wrap((req, res) => {
   const date = String(req.query.date || '');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('date required (YYYY-MM-DD)');
   const dow = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7; // → Mon=0..Sun=6
-  // recurring classes that weekday (minus a cancellation on this date)
-  const recurring = all(
+  // recurring classes that weekday (minus a cancellation on this date). On a school
+  // holiday there are none — a make-up deliberately booked ON the holiday still counts.
+  const recurring = holidayOn(sid, date) ? [] : all(
     `SELECT DISTINCT s.id, s.name, s.nickname, sl.teacher_id
        FROM slot_students ss
        JOIN schedule_slots sl ON sl.id = ss.slot_id
@@ -96,10 +108,17 @@ r.get('/confirmations', wrap((req, res) => {
        FROM schedule_exceptions e JOIN students s ON s.id = e.student_id
       WHERE e.school_id = ? AND e.type = 'makeup' AND e.date = ? AND s.status = 'active'`,
     sid, date);
+  // Dedupe by student, but keep EVERY teacher who has them that day — collapsing to the
+  // first row's teacher_id hid a student from their own teacher whenever another teacher's
+  // class for that student happened to come first.
   const map = new Map();
-  [...recurring, ...makeups].forEach((x) => { if (!map.has(x.id)) map.set(x.id, x); });
+  [...recurring, ...makeups].forEach((x) => {
+    const cur = map.get(x.id);
+    if (cur) cur.teacher_ids.add(x.teacher_id);
+    else map.set(x.id, { ...x, teacher_ids: new Set([x.teacher_id]) });
+  });
   let list = [...map.values()];
-  if (req.scopeOwn) list = list.filter((x) => x.teacher_id === req.teacherId);
+  if (req.scopeOwn) list = list.filter((x) => x.teacher_ids.has(req.teacherId));
   const cmap = {};
   all('SELECT student_id, status FROM class_confirmations WHERE school_id = ? AND date = ?', sid, date)
     .forEach((c) => { cmap[c.student_id] = c.status; });

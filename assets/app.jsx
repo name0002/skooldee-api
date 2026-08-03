@@ -53,6 +53,9 @@ function mapApiSlot(slot){
   var s = slot.start_min||0, e = slot.end_min||0;
   return {
     _slotId: slot.id, _studentDbIds: stuArr.map(function(x){ return x.id; }),
+    // the roster itself, not just the ids — the check-in page splits a group class into
+    // one markable row per student, so it needs each student's name
+    _students: stuArr,
     _teacherDbId: slot.teacher_id||null,
     time: slot.start, end: slot.end, cat: cat,
     teacher: slot.teacher_name||'-', student: stuName,
@@ -280,7 +283,11 @@ function AuthRoot(){
     setPhase('loading'); setMsg('กำลังโหลดข้อมูล…');
     try{
       /* -- load all data in parallel -- */
-      const dow = (new Date().getDay()+6)%7; // Mon=0..Sun=6
+      // "Today" = the Asia/Bangkok calendar day, and its weekday derived FROM that same
+      // date — deriving the weekday from local time while stamping the date in UTC let the
+      // two disagree (today's classes saved under yesterday's date before 07:00 Bangkok).
+      const todayStr = DATA.bkkDate();
+      const dow = DATA.dowOfISO(todayStr); // Mon=0..Sun=6
       const [students, dashboard, todaySlots, invoices, teachers, revenueHistory, homeworkRows, referralRows, weekSlots, packagesData, exceptionRows, eventRows] = await Promise.all([
         window.API.students(),
         window.API.dashboard(),
@@ -402,17 +409,17 @@ function AuthRoot(){
       }));
 
       /* -- override DATA.TODAY with today's real schedule -- */
-      const now = new Date();
       const thaiDayName = ['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
       const thaiMon     = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
-      const todayStr  = now.toISOString().slice(0,10);
+      const [_ty,_tm,_td] = todayStr.split('-').map(Number);
+      const _todayLocal = new Date(_ty, _tm-1, _td);   // the BKK day, as a local-midnight Date
       DATA.TODAY_KEY   = todayStr;
-      DATA.TODAY_LABEL = `${thaiDayName[now.getDay()]} ${now.getDate()} ${thaiMon[now.getMonth()]} ${now.getFullYear()+543}`;
+      DATA.TODAY_LABEL = `${thaiDayName[_todayLocal.getDay()]} ${_td} ${thaiMon[_tm-1]} ${_ty+543}`;
       DATA.TODAY = (Array.isArray(todaySlots) ? todaySlots : []).map(mapApiSlot);
 
       /* -- store day-of-week (Mon=0) and week start date for Schedule screen -- */
       DATA._todayDow = dow;
-      const _wkStart = new Date(now); _wkStart.setDate(now.getDate() - dow); _wkStart.setHours(0,0,0,0);
+      const _wkStart = new Date(_todayLocal); _wkStart.setDate(_todayLocal.getDate() - dow); _wkStart.setHours(0,0,0,0);
       DATA._weekStart = _wkStart;
 
       /* -- override DATA.SCHEDULE with full weekly schedule from API -- */
@@ -519,7 +526,7 @@ function AuthRoot(){
         DATA.REVENUE = revenueHistory.map(r=>({ m:r.label, v:r.revenue }));
       } else if(dashboard.kpis && dashboard.kpis.revenue_month!=null){
         DATA.REVENUE[DATA.REVENUE.length-1].v = dashboard.kpis.revenue_month;
-        DATA.REVENUE[DATA.REVENUE.length-1].m = thaiMon[now.getMonth()];
+        DATA.REVENUE[DATA.REVENUE.length-1].m = thaiMon[_tm-1];
       }
 
       /* -- wire updateStudent → API -- */
@@ -901,20 +908,14 @@ function AuthRoot(){
         bumpData();
       };
 
-      const origSaveAtt = DATA.saveAttendance;
-      DATA.saveAttendance = function(map){
-        origSaveAtt(map); // keep localStorage backup
-        const dayMap = (map||{})[todayStr]||{};
-        Object.entries(dayMap).forEach(([idx,status])=>{
-          const slot = DATA.TODAY[idx]; if(!slot||!slot._studentDbIds) return;
-          slot._studentDbIds.forEach(dbId=>{
-            window.API.req('/api/attendance',{
-              method:'POST',
-              body:JSON.stringify({student_id:dbId,status,slot_id:slot._slotId,date:todayStr})
-            }).catch(()=>{});
-          });
-        });
-      };
+      // NOTE: DATA.saveAttendance stays the plain localStorage writer. It used to be
+      // wrapped here to re-POST the whole day's map on every save, indexing DATA.TODAY
+      // with keys that actually index the check-in page's OWN list (recurring classes
+      // minus today's cancellations, plus make-ups). Any cancellation today shifted that
+      // list, so the re-POST marked a DIFFERENT student present and deducted their
+      // session. It also dropped exception_id/category, mis-attributing make-ups and
+      // multi-subject packages. The Attendance screen already POSTs each mark itself
+      // (with slot_id/exception_id/category), so the wrapper was redundant as well.
 
       /* -- sync near-limit threshold -- */
       if(school.near_limit_threshold) DATA.setNearLimit(school.near_limit_threshold);

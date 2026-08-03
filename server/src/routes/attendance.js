@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { wrap, required, bad, today } from '../util.js';
+import { wrap, required, bad, todayBkk } from '../util.js';
 import { maybeNotify, maybeNotifyTeacher } from '../line-push.js';
 import { requirePage, ownStudentIds } from '../auth.js';
 
@@ -31,8 +31,9 @@ r.get('/', wrap((req, res) => {
         ORDER BY a.date DESC, a.created_at DESC LIMIT 366`, sid, req.query.student_id);
     return res.json({ student_id: req.query.student_id, records: rows });
   }
-  // By date (default today)
-  const date = req.query.date || today();
+  // By date (default today). "Today" is the Asia/Bangkok calendar day — the UTC one rolls
+  // over 7 hours early, so between 00:00 and 07:00 Bangkok this returned YESTERDAY's sheet.
+  const date = req.query.date || todayBkk();
   let rows = all(
     `SELECT a.*, s.name AS student_name FROM attendance a
        JOIN students s ON s.id = a.student_id
@@ -82,7 +83,8 @@ function consumesSession(status, noShowDeducts) {
 // Returns:
 //   null                       → no structured packages (caller adjusts the aggregate only)
 //   { skip: true }             → unattributable class: caller must not deduct ANY session
-//   { json, remaining, label } → adjusted; new per-subject balance for the near-limit notice
+//   { json, remaining, label, changed } → adjusted; `changed` is false when the clamp
+//                                ate the delta (already at 0, or already at the total)
 function adjustPackage(student, category, delta) {
   if (!student.packages_json) return null;
   try {
@@ -91,8 +93,12 @@ function adjustPackage(student, category, delta) {
     const idx = packageIndexFor(arr, category);
     if (idx < 0) return { skip: true };
     const p = arr[idx];
-    p.sessions_remaining = Math.max(0, Math.min(p.sessions_total || 0, (p.sessions_remaining || 0) + delta));
-    return { json: JSON.stringify(arr), remaining: p.sessions_remaining, label: p.name || p.category || null };
+    const before = p.sessions_remaining || 0;
+    p.sessions_remaining = Math.max(0, Math.min(p.sessions_total || 0, before + delta));
+    return {
+      json: JSON.stringify(arr), remaining: p.sessions_remaining,
+      label: p.name || p.category || null, changed: p.sessions_remaining !== before,
+    };
   } catch { return null; }
 }
 
@@ -108,7 +114,14 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   if (req.scopeOwn && !ownStudentIds(req.schoolId, req.teacherId).includes(Number(b.student_id))) throw bad('student not found', 404);
   const student = get('SELECT * FROM students WHERE id = ? AND school_id = ?', b.student_id, req.schoolId);
   if (!student) throw bad('student not found', 404);
-  const date = b.date || today();
+  const date = b.date || todayBkk();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw bad('date must be YYYY-MM-DD');
+  // The class this mark belongs to must be one of OUR classes. Without these checks a
+  // client could pass another school's slot_id/exception_id, and classTeacherId /
+  // classCategory would then resolve the teacher and subject off that foreign row —
+  // deducting from the wrong package and notifying the wrong teacher.
+  if (b.slot_id && !get('SELECT id FROM schedule_slots WHERE id = ? AND school_id = ?', b.slot_id, req.schoolId)) throw bad('slot not found', 404);
+  if (b.exception_id && !get('SELECT id FROM schedule_exceptions WHERE id = ? AND school_id = ?', b.exception_id, req.schoolId)) throw bad('exception not found', 404);
 
   // the one existing mark for this class-instance (if any)
   const existing = get(
@@ -144,23 +157,43 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   let newPoints = student.points || 0;
   let appliedPointsDelta = 0;
 
+  // Whether THIS mark took a session, carried on the row so un-marking gives back exactly
+  // what was taken. Preserved as-is when the status changes without crossing the
+  // consuming/not-consuming line (e.g. present→absent under the no-show policy).
+  let sessionConsumed = existing ? existing.session_consumed : null;
+
   if (sessionBecame || sessionLeft) {
-    const d = sessionBecame ? -1 : 1;
-    const adj = adjustPackage(student, classCategory(b), d);
-    if (adj && adj.skip) {
-      // multi-subject student, class matches none of their courses → consume nothing
-      // (neither a package nor the aggregate; deducting a sibling course corrupts a
-      // paid balance). Attendance still recorded below. Symmetric on un-mark: the same
-      // resolution finds no target, so there's nothing to refund either.
-      deductionSkipped = true;
-    } else {
-      remainingAfter = Math.max(0, student.sessions_remaining + d);
-      if (adj) {
-        pkgJsonToSave = adj.json;
-        // per-subject remaining so the near-limit notification is per-course, not aggregate
-        if (sessionBecame) { subjectRemaining = adj.remaining; subjectLabel = adj.label; }
+    // Refund only what this mark actually consumed. Both balances are floored at 0, so
+    // marking a student whose course is already exhausted takes nothing — refunding anyway
+    // minted a free session on every mark/un-mark cycle. Rows written before
+    // session_consumed existed have NULL and fall back to the old assumption (always
+    // refund), which is right for them: back then a mark always deducted.
+    const refunding = sessionLeft
+      && (!existing || existing.session_consumed == null || !!existing.session_consumed);
+    if (sessionBecame || refunding) {
+      const d = sessionBecame ? -1 : 1;
+      const adj = adjustPackage(student, classCategory(b), d);
+      if (adj && adj.skip) {
+        // multi-subject student, class matches none of their courses → consume nothing
+        // (neither a package nor the aggregate; deducting a sibling course corrupts a
+        // paid balance). Attendance still recorded below. Symmetric on un-mark: the same
+        // resolution finds no target, so there's nothing to refund either.
+        deductionSkipped = true;
+        if (sessionBecame) sessionConsumed = 0;
+      } else {
+        remainingAfter = Math.max(0, student.sessions_remaining + d);
+        if (adj) {
+          pkgJsonToSave = adj.json;
+          // per-subject remaining so the near-limit notification is per-course, not aggregate
+          if (sessionBecame) { subjectRemaining = adj.remaining; subjectLabel = adj.label; }
+        }
+        if (sessionBecame) {
+          const aggregateMoved = remainingAfter !== student.sessions_remaining;
+          sessionConsumed = (aggregateMoved || (adj && adj.changed)) ? 1 : 0;
+        }
       }
     }
+    if (sessionLeft) sessionConsumed = 0; // this row no longer holds a session
   }
   if (becameP || leftP) {
     // compute the new balance here (0-floored) so we can log the ACTUAL points change to the
@@ -182,18 +215,21 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
       req.schoolId, student.id, appliedPointsDelta, becameP ? 'เช็คชื่อเข้าเรียน' : 'ยกเลิกเช็คชื่อ');
   }
 
-  // upsert the single row: update in place, insert if new, delete on clear
+  // upsert the single row: update in place, insert if new, delete on clear.
+  // A status that can't consume a session is definitively 0 — only a consuming row may
+  // stay NULL, which marks it as "written before this column existed" for the fallback.
+  const consumedFlag = nowConsuming ? sessionConsumed : 0;
   let recId = existing ? existing.id : null;
   if (b.status === 'clear') {
     if (existing) run('DELETE FROM attendance WHERE id = ? AND school_id = ?', existing.id, req.schoolId);
     recId = null;
   } else if (existing) {
-    run('UPDATE attendance SET status = ?, points_awarded = ?, slot_id = ?, exception_id = ? WHERE id = ? AND school_id = ?',
-      b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.slot_id || null, b.exception_id || null, existing.id, req.schoolId);
+    run('UPDATE attendance SET status = ?, points_awarded = ?, slot_id = ?, exception_id = ?, session_consumed = ? WHERE id = ? AND school_id = ?',
+      b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.slot_id || null, b.exception_id || null, consumedFlag, existing.id, req.schoolId);
   } else {
     const result = run(
-      'INSERT INTO attendance (school_id, student_id, slot_id, date, status, points_awarded, exception_id) VALUES (?,?,?,?,?,?,?)',
-      req.schoolId, student.id, b.slot_id || null, date, b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.exception_id || null);
+      'INSERT INTO attendance (school_id, student_id, slot_id, date, status, points_awarded, exception_id, session_consumed) VALUES (?,?,?,?,?,?,?,?)',
+      req.schoolId, student.id, b.slot_id || null, date, b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.exception_id || null, consumedFlag);
     recId = Number(result.lastInsertRowid);
   }
 

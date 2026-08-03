@@ -1,9 +1,36 @@
 /* ============ บ้านมาริ — Attendance & Reports ============ */
 
 /* ===================== ATTENDANCE (เช็คชื่อรายวัน) ===================== */
+/* A mark's stable identity: the class-instance it belongs to, plus the student it is for.
+   `att` used to be keyed by the row's ARRAY INDEX, which silently re-pointed every mark
+   whenever the list changed length — cancelling a class today, approving a make-up, or a
+   slot being added/removed on the Schedule screen all shifted the marks onto the wrong
+   students. (Demo mode has no db ids, so it falls back to the index — same behaviour as
+   before, and no server writes are involved there.) */
+function attKey(c, idx){
+  const ids = c._studentDbIds||[];
+  const sfx = ids.length===1 ? '#'+ids[0] : '';
+  if(c._exceptionId!=null) return 'x'+c._exceptionId+sfx;
+  if(c._slotId!=null)      return 's'+c._slotId+sfx;
+  return 'i'+idx;
+}
+
+/* One markable row per STUDENT. A group class used to be a single row covering everyone in
+   it, so "มาเรียน"/"ขาด" applied to the whole group at once — there was no way to record
+   that one child of six was absent, and their session was deducted anyway. Private classes
+   (one student) come through unchanged. */
+function splitByStudent(c){
+  const roster = c._students||[];
+  if(roster.length < 2) return [c];
+  return roster.map((s)=>({ ...c,
+    _studentDbIds:[s.id], _students:[s], _groupSize:roster.length, _groupTitle:c.student,
+    student: s.name,
+  }));
+}
+
 function Attendance(){
   useDataVersion();
-  const todayKey = DATA.TODAY_KEY || new Date().toISOString().slice(0,10);
+  const todayKey = DATA.TODAY_KEY || DATA.bkkDate();
   const [selDate, setSelDate] = useState(todayKey);
   const isToday = selDate === todayKey;
 
@@ -11,6 +38,7 @@ function Attendance(){
   const [histData, setHistData] = useState(null);   // {summary, records} for past dates
   const [histLoading, setHistLoading] = useState(false);
   const [hwStudent, setHwStudent] = useState(null);   // student to assign homework to (opens HomeworkAssign)
+  const [showOnHoliday, setShowOnHoliday] = useState(false); // reveal recurring classes on a holiday
   const [toast, showToast] = useToast();
 
   // today's effective classes = recurring (minus cancelled today) + makeup classes for today
@@ -21,23 +49,45 @@ function Attendance(){
     time:e.start, end:e.end, cat:e.cat, teacher:e.teacher||'-',
     student:e.student||'-', room:(DATA.CATS[e.cat]||{}).room||'-', status:'next',
   }));
-  const todayClasses = [ ...DATA.TODAY.filter(c=>!_cancelledToday.has(c._slotId)), ..._makeupToday ];
+  const _recurringToday = DATA.TODAY.filter(c=>!_cancelledToday.has(c._slotId)).flatMap(splitByStudent);
+  // A school holiday closes the school: the weekly timetable keeps showing those classes
+  // (holidays stay non-destructive in the data) but the check-in page must not invite
+  // anyone to mark them present — that both deducts paid sessions and awards points for a
+  // day nobody taught. Make-ups booked ON the holiday are deliberate, so they stay.
+  const holiday = DATA.holidayOn ? DATA.holidayOn(todayKey) : null;
+  const hideRecurring = !!holiday && !showOnHoliday;
+  const todayClasses = [ ...(hideRecurring ? [] : _recurringToday), ..._makeupToday ];
 
   // reload whenever selDate changes (or on first mount for today)
   React.useEffect(()=>{
     if(!DATA._isLiveMode || !window.API) return;
     if(isToday){
       window.API.attendance(todayKey).then(data=>{
+        const recs = data.records||[];
         const m = {};
-        (data.records||[]).forEach(rec=>{
-          todayClasses.forEach((slot,idx)=>{
-            const match = slot._makeup
-              ? (rec.exception_id && rec.exception_id===slot._exceptionId)
-              : (slot._slotId===rec.slot_id || (slot._studentDbIds||[]).includes(rec.student_id));
-            if(match && !m[idx]) m[idx] = rec.status;
+        // 1) exact matches on BOTH the class-instance and the student. A record belongs to
+        //    the class it was recorded AGAINST — never to "some other class this student
+        //    also has today" (the old `slot_id match OR student match` fallback painted a
+        //    student's piano mark onto their guitar row). Matching the student too is what
+        //    keeps the rows of one group class independent of each other.
+        recs.forEach(rec=>{
+          todayClasses.forEach((cls,idx)=>{
+            const k = attKey(cls,idx);
+            if(m[k]) return;
+            const sameClass = rec.exception_id!=null
+              ? rec.exception_id===cls._exceptionId
+              : (rec.slot_id!=null && rec.slot_id===cls._slotId);
+            const ids = cls._studentDbIds||[];
+            if(sameClass && (!ids.length || ids.includes(rec.student_id))) m[k] = rec.status;
           });
         });
-        if(Object.keys(m).length) setAtt(m);
+        // 2) legacy rows written before slot_id/exception_id were stored: fall back to the
+        //    student, but only onto a class no record has claimed yet.
+        recs.filter(rec=> rec.slot_id==null && rec.exception_id==null).forEach(rec=>{
+          const idx = todayClasses.findIndex((c,i)=> !m[attKey(c,i)] && (c._studentDbIds||[]).includes(rec.student_id));
+          if(idx>=0) m[attKey(todayClasses[idx],idx)] = rec.status;
+        });
+        setAtt(m);   // server is authoritative for today's marks
       }).catch(()=>{});
     } else {
       setHistData(null); setHistLoading(true);
@@ -46,7 +96,7 @@ function Attendance(){
         .catch(()=>setHistData({summary:{present:0,absent:0,leave:0},records:[]}))
         .finally(()=>setHistLoading(false));
     }
-  },[selDate]);
+  },[selDate, showOnHoliday]);
 
   // apply the server's authoritative student state (sessions + per-subject packages) to the local cache
   const syncResp = (resp)=>{
@@ -66,14 +116,13 @@ function Attendance(){
     });
   };
 
-  const setStatus = (idx, status)=>{
-    const cls = todayClasses[idx];
-    const prev = att[idx];
+  const setStatus = (cls, key, status)=>{
+    const prev = att[key];
     const cleared = prev===status;
     const next = cleared ? undefined : status;
     const action = cleared ? 'clear' : status;
     const prevPresent = prev==='present';
-    const m = { ...att }; if(next) m[idx]=next; else delete m[idx];
+    const m = { ...att }; if(next) m[key]=next; else delete m[key];
     setAtt(m);
     const allAtt = DATA.loadAttendance(); allAtt[todayKey]=m; DATA.saveAttendance(allAtt);
     if(DATA._isLiveMode && window.API && cls._studentDbIds && cls._studentDbIds.length){
@@ -95,8 +144,9 @@ function Attendance(){
     const m = { ...att };
     let changed = 0;
     todayClasses.forEach((cls,idx)=>{
-      if(m[idx]==='present') return;
-      m[idx]='present'; changed++;
+      const k = attKey(cls,idx);
+      if(m[k]==='present') return;
+      m[k]='present'; changed++;
       if(DATA._isLiveMode && window.API && cls._studentDbIds && cls._studentDbIds.length){
         postAtt(cls, 'present', false);
       } else {
@@ -118,18 +168,24 @@ function Attendance(){
     return `${_thaiDay[d.getDay()]} ${d.getDate()} ${_thaiMon[d.getMonth()]} ${d.getFullYear()+543}`;
   })();
 
+  // UTC-based date math — local-time arithmetic re-serialised through toISOString() is
+  // off by one in UTC+7: "next day" landed back on the SAME date and "previous day"
+  // skipped one, so the arrows effectively couldn't reach yesterday's attendance.
   const shiftDate = (delta)=>{
-    const d = new Date(selDate+'T00:00:00'); d.setDate(d.getDate()+delta);
-    const k = d.toISOString().slice(0,10);
+    const k = DATA.shiftDateISO(selDate, delta);
     if(k <= todayKey) setSelDate(k);
   };
 
   // summary counts
   const counts = { present:0, leave:0, absent:0 };
-  if(isToday) todayClasses.forEach((_,i)=>{ if(att[i]) counts[att[i]]++; });
+  if(isToday) todayClasses.forEach((c,i)=>{ const s=att[attKey(c,i)]; if(s) counts[s]=(counts[s]||0)+1; });
   else if(histData?.summary) Object.assign(counts, histData.summary);
   const done  = isToday ? counts.present+counts.leave+counts.absent : (histData?.records?.length||0);
   const total = isToday ? todayClasses.length : done;
+  // rows are per STUDENT now, so a group class contributes several — count the distinct
+  // classes separately, otherwise "5 คาบเรียน" would really mean "5 คน".
+  const classCount = new Set(todayClasses.map((c,i)=> c._exceptionId!=null ? 'x'+c._exceptionId : (c._slotId!=null ? 's'+c._slotId : 'i'+i))).size;
+  const headCount = classCount===total ? `${classCount} คาบเรียน` : `${classCount} คาบเรียน · ${total} คน`;
 
   return (
     <div className="content-inner">
@@ -137,7 +193,8 @@ function Attendance(){
         <div>
           <div style={{ fontFamily:"var(--ff-display)", fontWeight:700, fontSize:19 }}>เช็คชื่อเข้าเรียน</div>
           <div style={{ fontSize:13, color:"var(--text-3)" }}>
-            {selLabel}{isToday ? ` · ${todayClasses.length} คาบเรียน` : ' · ประวัติ'}
+            {selLabel}{isToday ? ` · ${headCount}` : ' · ประวัติ'}
+            {isToday && holiday ? ` · 🏖️ ${holiday.title}` : ''}
           </div>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:6 }}>
@@ -155,7 +212,7 @@ function Attendance(){
                 ['โรงเรียน', DATA.SCHOOL.name||''],
                 [''],
                 ['นักเรียน','ครู','คลาส','สถานะ'],
-                ...todayClasses.map((cls,idx)=>[cls.student, cls.teacher, cls.cat, statusMap[att[idx]]||'ยังไม่เช็ค']),
+                ...todayClasses.map((cls,idx)=>[cls.student, cls.teacher, cls.cat, statusMap[att[attKey(cls,idx)]]||'ยังไม่เช็ค']),
                 [''],
                 ['รวมมาเรียน', counts.present],
                 ['รวมลา', counts.leave],
@@ -179,7 +236,7 @@ function Attendance(){
       {/* summary stats */}
       <div className="stat-grid" style={{ gridTemplateColumns:"repeat(4,1fr)", marginBottom:18 }}>
         {isToday
-          ? <Stat label="เช็คแล้ว" val={`${done}/${total}`} icon="check" tone="var(--primary)" meta={<span style={{color:"var(--text-3)"}}>คาบเรียน</span>}/>
+          ? <Stat label="เช็คแล้ว" val={`${done}/${total}`} icon="check" tone="var(--primary)" meta={<span style={{color:"var(--text-3)"}}>คน</span>}/>
           : <Stat label="บันทึกแล้ว" val={done} icon="check" tone="var(--primary)" meta={<span style={{color:"var(--text-3)"}}>รายการ</span>}/>}
         <Stat label="มาเรียน" val={counts.present} icon="users" tone="var(--ok)" meta={<span style={{color:"var(--text-3)"}}>คน</span>}/>
         <Stat label="ลา" val={counts.leave} icon="calendar" tone="var(--warn)" meta={<span style={{color:"var(--text-3)"}}>คน</span>}/>
@@ -189,23 +246,46 @@ function Attendance(){
       {isToday ? (
         /* ---- editable today view ---- */
         <>
+        {holiday && (
+          <div className="card card-pad" style={{ marginBottom:14, background:"#fffbeb", borderColor:"#fcd34d",
+            display:"flex", alignItems:"center", gap:12, flexWrap:"wrap" }}>
+            <span style={{ fontSize:22 }}>🏖️</span>
+            <div style={{ flex:1, minWidth:180 }}>
+              <div style={{ fontWeight:700, color:"#92400e" }}>วันนี้เป็นวันหยุดของโรงเรียน · {holiday.title}</div>
+              <div style={{ fontSize:12.5, color:"#a16207", marginTop:2 }}>
+                {hideRecurring
+                  ? `พักคาบเรียนประจำ ${_recurringToday.length} คาบ — ไม่ต้องเช็คชื่อ (คาบชดเชยที่นัดไว้วันนี้ยังแสดงอยู่)`
+                  : 'กำลังแสดงคาบเรียนประจำ — เช็คชื่อจะหักคาบและให้แต้มตามปกติ'}
+              </div>
+            </div>
+            {_recurringToday.length>0 && (
+              <button className="btn btn-ghost" onClick={()=>setShowOnHoliday(v=>!v)}>
+                {hideRecurring ? 'แสดงคาบเรียนเพื่อเช็คชื่อ' : 'ซ่อนคาบเรียนวันหยุด'}
+              </button>
+            )}
+          </div>
+        )}
         {todayClasses.length>0 && (
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, marginBottom:12, flexWrap:"wrap" }}>
             <div style={{ fontSize:13, color:"var(--text-3)" }}>กดมาเรียนทั้งหมด แล้วค่อยแก้เฉพาะคนที่ขาด/ลา</div>
             <button className="btn btn-primary" onClick={markAllPresent}
-              disabled={todayClasses.every((_,i)=>att[i]==='present')}>
+              disabled={todayClasses.every((c,i)=>att[attKey(c,i)]==='present')}>
               <Icon n="check" size={16}/> มาเรียนทั้งหมด
             </button>
           </div>
         )}
         <div className="card" style={{ overflow:"hidden" }}>
-          {todayClasses.length===0 && <div className="empty">ไม่มีคาบเรียนวันนี้</div>}
+          {todayClasses.length===0 && <div className="empty">{hideRecurring ? 'วันหยุด — ไม่มีคาบเรียนที่ต้องเช็คชื่อ' : 'ไม่มีคาบเรียนวันนี้'}</div>}
           {todayClasses.map((c,i)=>{
             const cat = DATA.CATS[c.cat] || Object.values(DATA.CATS)[0] || {};
-            const stu = DATA.findStudent(c.student);
-            const st = att[i];
+            // resolve by db id first — findStudent matches on NAME, which picks the wrong
+            // record whenever two students share one (common with nicknames)
+            const ids = c._studentDbIds||[];
+            const stu = (ids.length===1 && DATA.STUDENTS.find(s=>s._dbId===ids[0])) || DATA.findStudent(c.student);
+            const key = attKey(c,i);
+            const st = att[key];
             return (
-              <div key={i} className="att-row" style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 18px",
+              <div key={key} className="att-row" style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 18px",
                 borderBottom: i<todayClasses.length-1?"1px solid var(--border)":"none",
                 background: st==="present"?"color-mix(in oklch,var(--ok-soft) 55%,transparent)":
                             st==="absent" ?"color-mix(in oklch,var(--danger-soft) 45%,transparent)":"transparent" }}>
@@ -216,7 +296,9 @@ function Attendance(){
                 <div style={{ width:3, alignSelf:"stretch", borderRadius:3, background:cat.color||'var(--primary)' }}></div>
                 <Avatar name={c.student} size={40}/>
                 <div style={{ flex:1, minWidth:0 }}>
-                  <div style={{ fontWeight:600, fontSize:14.5 }}>{DATA.dispName(c.student)}{c._makeup && <span className="badge" style={{ marginLeft:7, background:'var(--primary-soft)', color:'var(--primary-ink)', fontSize:10.5 }}>🔄 ชดเชย</span>}</div>
+                  <div style={{ fontWeight:600, fontSize:14.5 }}>{DATA.dispName(c.student)}
+                    {c._makeup && <span className="badge" style={{ marginLeft:7, background:'var(--primary-soft)', color:'var(--primary-ink)', fontSize:10.5 }}>🔄 ชดเชย</span>}
+                    {c._groupSize>1 && <span className="badge" style={{ marginLeft:7, background:'var(--surface-2)', color:'var(--text-2)', fontSize:10.5 }}>👥 กลุ่ม {c._groupSize} คน</span>}</div>
                   <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{cat.icon} {cat.label} · {c.teacher} · {c.room}</div>
                 </div>
                 {stu && <div className="hide-mobile" style={{ textAlign:"right", marginRight:6 }}>
@@ -225,7 +307,7 @@ function Attendance(){
                 </div>}
                 <div className="seg">
                   {Object.entries(DATA.ATT_STATUS).map(([k,v])=>(
-                    <button key={k} className={"seg-btn"+(st===k?" on":"")} onClick={()=>setStatus(i,k)}
+                    <button key={k} className={"seg-btn"+(st===k?" on":"")} onClick={()=>setStatus(c,key,k)}
                       style={ st===k ? { background:v.color, color:"#fff", borderColor:v.color } : null }>{v.label}</button>
                   ))}
                 </div>
