@@ -397,8 +397,24 @@ function Schedule(){
   const weekDateStrs = DATA.DAYS.map((_d,i)=>{ const d2=new Date(_wd); d2.setDate(_wd.getDate()+i); return _ymd(d2); });
   const EXC = DATA.EXCEPTIONS||[];
   const cancelByKey = {}; EXC.filter(e=>e.type==='cancel').forEach(e=>{ cancelByKey[e.slot_id+'|'+e.date]=e; });
-  const makeups = EXC.filter(e=>e.type==='makeup' && weekDateStrs.indexOf(e.date)>=0 && (filter==='all'||e.cat===filter))
-    .map(e=>({ ...e, day: weekDateStrs.indexOf(e.date), _makeup:true }));
+  // Make-ups sharing a date/time/teacher/subject are ONE lesson — moving a group class for
+  // a week writes one row per student, and drawing them separately would show five slivers
+  // where there is one class. _excIds keeps every underlying row so deleting removes them all.
+  const _mkGroups = new Map();
+  EXC.filter(e=>e.type==='makeup' && weekDateStrs.indexOf(e.date)>=0 && (filter==='all'||e.cat===filter))
+    .forEach(e=>{
+      const key = [e.date, e.start_min, e.end_min, e.teacher_id||'', e.cat||''].join('|');
+      const g = _mkGroups.get(key);
+      if(g){
+        g._excIds.push(e._dbId||e.id);
+        if(e.student_id) g._studentDbIds.push(e.student_id);
+      } else {
+        _mkGroups.set(key, { ...e, day:weekDateStrs.indexOf(e.date), _makeup:true,
+          _excIds:[e._dbId||e.id], _studentDbIds:e.student_id?[e.student_id]:[] });
+      }
+    });
+  const makeups = [..._mkGroups.values()].map(g=> g._excIds.length>1
+    ? { ...g, student:t('กลุ่ม ({n} คน)',{n:g._excIds.length}) } : g);
   // school-wide events & holidays overlapping each day of the displayed week
   const ALL_EVENTS = DATA.EVENTS||[];
   const eventsByDay = weekDateStrs.map(ds => ALL_EVENTS.filter(ev => ds >= ev.date && ds <= (ev.end_date||ev.date)));
@@ -488,11 +504,16 @@ function Schedule(){
         showToast(t('ย้ายคาบถาวรแล้ว ✓'));
       } else {
         if(DATA._isLiveMode && DATA.addException){
+          // One make-up per student. schedule_exceptions holds a single student_id, so a
+          // group class needs one row each — taking only _studentDbIds[0] cancelled the
+          // class for everyone but rebooked just the first child, silently dropping the rest.
+          const movers = (m.ev._studentDbIds && m.ev._studentDbIds.length) ? m.ev._studentDbIds : [null];
           await DATA.addException({ type:'cancel', slot_id:m.ev._slotId, date:fromDate });
-          await DATA.addException({ type:'makeup', date:toDate,
-            student_id:(m.ev._studentDbIds&&m.ev._studentDbIds[0])||null,
-            teacher_id:m.ev._teacherDbId||null, category:m.ev.cat,
-            start_min:m.toStartMin, end_min:m.toEndMin });
+          for(const sid of movers){
+            await DATA.addException({ type:'makeup', date:toDate, student_id:sid,
+              teacher_id:m.ev._teacherDbId||null, category:m.ev.cat,
+              start_min:m.toStartMin, end_min:m.toEndMin });
+          }
         } else {
           DATA.SCHEDULE = DATA.SCHEDULE.map(s=> s===m.ev._src
             ? { ...s, day:m.toDay, start:fmtMin(m.toStartMin), end:fmtMin(m.toEndMin) } : s);
@@ -773,11 +794,12 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
       showToast(t('กู้คืนคาบเรียนแล้ว')); onClose();
     }catch(e){ showToast(t('ทำรายการไม่สำเร็จ')); setBusy(false); }
   };
-  // delete a one-time makeup class
+  // delete a one-time makeup class — a moved group class is several rows behind one block
   const delMakeup = async()=>{
     setBusy(true);
     try{
-      if(DATA.deleteException) await DATA.deleteException(c.id||c._dbId);
+      const ids = (c._excIds && c._excIds.length) ? c._excIds : [c.id||c._dbId];
+      if(DATA.deleteException) for(const id of ids) await DATA.deleteException(id);
       showToast(t('ลบคาบชดเชยแล้ว')); onClose();
     }catch(e){ showToast(t('ทำรายการไม่สำเร็จ')); setBusy(false); }
   };

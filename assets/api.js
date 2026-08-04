@@ -150,6 +150,7 @@
     createLeave:   function (d)      { return req('/api/leaves',                  { method: 'POST',   body: JSON.stringify(d) }); },
     approveLeave:  function (id)     { return req('/api/leaves/' + id + '/approve', { method: 'POST' }); },
     rejectLeave:   function (id, note){ return req('/api/leaves/' + id + '/reject', { method: 'POST', body: JSON.stringify({ note: note || null }) }); },
+    unapproveLeave:function (id)     { return req('/api/leaves/' + id + '/unapprove', { method: 'POST' }); },
     deleteLeave:   function (id)     { return req('/api/leaves/' + id,             { method: 'DELETE' }); },
 
     /* ---- Stripe billing ---- */

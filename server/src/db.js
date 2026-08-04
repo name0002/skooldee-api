@@ -425,6 +425,10 @@ export function initSchema() {
   addCol('ALTER TABLE students ADD COLUMN parent_token TEXT');
   addCol('ALTER TABLE invoices ADD COLUMN slip_image TEXT');
   addCol('ALTER TABLE attendance ADD COLUMN exception_id INTEGER');
+  // which approved teacher_leave auto-created this 'cancel' row, so un-approving the leave
+  // puts exactly those classes back. Rows from before this column fall back to matching on
+  // (teacher's slots + the leave window + note 'ครูลา').
+  addCol('ALTER TABLE schedule_exceptions ADD COLUMN leave_id INTEGER');
   // Did THIS mark actually consume a session? Needed because the deduction is floored at 0:
   // marking a student with 0 sessions left present takes nothing, so un-marking them must
   // give nothing back. Refunding blindly minted a session out of thin air every mark/un-mark

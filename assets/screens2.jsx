@@ -210,14 +210,32 @@ function TeacherLeavesPanel({ showToast, onClose, onChange }){
     }catch(e){ showToast(e.message||'เกิดข้อผิดพลาด ❌'); }
     setBusy(null);
   };
-  const del = async(l)=>{
-    if(!confirm(`ลบรายการลาของ ${l.teacher_name}?`)) return;
+  // undo an approval — puts the auto-cancelled classes back and tells the parents
+  const unapprove = async(l)=>{
+    if(!confirm(`ยกเลิกการอนุมัติลาของ ${l.teacher_name} (${rangeLabel(l)})?\nคาบที่งดไว้จะกลับมาในตาราง และระบบจะแจ้งผู้ปกครองว่าเรียนตามปกติ`)) return;
     setBusy(l.id);
     try{
-      await window.API.deleteLeave(l.id);
+      const res = await window.API.unapproveLeave(l.id);
+      if(DATA.reloadExceptions) await DATA.reloadExceptions().catch(()=>{});
+      await reload(filter);
+      if(onChange) onChange();
+      const extra = res && res.restored_count ? ` · คืน ${res.restored_count} คาบ แจ้งผู้ปกครอง ${res.students_notified||0} คน` : '';
+      showToast('ยกเลิกการอนุมัติแล้ว ✓'+extra);
+    }catch(e){ showToast(e.message||'เกิดข้อผิดพลาด ❌'); }
+    setBusy(null);
+  };
+  const del = async(l)=>{
+    const wasApproved = l.status==='approved';
+    if(!confirm(wasApproved
+      ? `ลบรายการลาของ ${l.teacher_name}?\nคาบที่งดไว้จะกลับมาในตาราง และระบบจะแจ้งผู้ปกครอง`
+      : `ลบรายการลาของ ${l.teacher_name}?`)) return;
+    setBusy(l.id);
+    try{
+      const res = await window.API.deleteLeave(l.id);
+      if(wasApproved && DATA.reloadExceptions) await DATA.reloadExceptions().catch(()=>{});
       setRows(r=>r.filter(x=>x.id!==l.id));
       if(onChange) onChange();
-      showToast('ลบแล้ว');
+      showToast(res && res.restored_count ? `ลบแล้ว · คืน ${res.restored_count} คาบ` : 'ลบแล้ว');
     }catch(e){ showToast(e.message||'เกิดข้อผิดพลาด ❌'); }
     setBusy(null);
   };
@@ -272,6 +290,11 @@ function TeacherLeavesPanel({ showToast, onClose, onChange }){
                           style={{ color:'var(--danger)', border:'1px solid var(--danger)', background:'transparent', fontSize:12, padding:'4px 8px' }}
                           onClick={()=>reject(l)}>ปฏิเสธ</button>
                       </>)}
+                      {l.status==='approved' && (
+                        <button className="btn btn-sm" disabled={busy===l.id} title="คืนคาบที่งดไว้เข้าตาราง แล้วกลับเป็นรอพิจารณา"
+                          style={{ color:'var(--text-2)', border:'1px solid var(--border)', background:'transparent', fontSize:12, padding:'4px 8px', whiteSpace:'nowrap' }}
+                          onClick={()=>unapprove(l)}>{busy===l.id?'…':'↩ ยกเลิกอนุมัติ'}</button>
+                      )}
                       <button className="icon-btn" style={{ width:30, height:30, border:0, color:'var(--text-3)' }} title="ลบ" onClick={()=>del(l)}>
                         <Icon n="x" size={14}/>
                       </button>

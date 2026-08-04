@@ -39,6 +39,11 @@ function Attendance(){
   const [histLoading, setHistLoading] = useState(false);
   const [hwStudent, setHwStudent] = useState(null);   // student to assign homework to (opens HomeworkAssign)
   const [showOnHoliday, setShowOnHoliday] = useState(false); // reveal recurring classes on a holiday
+  // What the parent already answered on the LINE reminder ({studentId: confirmed|cancelled}).
+  // Until now this only reached a dashboard card, so whoever was actually taking the
+  // register never saw it — and marking a pre-notified child "ขาด" instead of "ลา" costs
+  // them a paid session under the no-show policy.
+  const [replies, setReplies] = useState({});
   const [toast, showToast] = useToast();
 
   // today's effective classes = recurring (minus cancelled today) + makeup classes for today
@@ -89,6 +94,13 @@ function Attendance(){
         });
         setAtt(m);   // server is authoritative for today's marks
       }).catch(()=>{});
+      if(window.API.classConfirmations){
+        window.API.classConfirmations(todayKey).then(rows=>{
+          const r = {};
+          (Array.isArray(rows)?rows:[]).forEach(x=>{ if(x.status && x.status!=='pending') r[x.student_id]=x.status; });
+          setReplies(r);
+        }).catch(()=>{});
+      }
     } else {
       setHistData(null); setHistLoading(true);
       window.API.attendance(selDate)
@@ -284,6 +296,7 @@ function Attendance(){
             const stu = (ids.length===1 && DATA.STUDENTS.find(s=>s._dbId===ids[0])) || DATA.findStudent(c.student);
             const key = attKey(c,i);
             const st = att[key];
+            const reply = ids.length===1 ? replies[ids[0]] : null;   // parent's LINE answer
             return (
               <div key={key} className="att-row" style={{ display:"flex", alignItems:"center", gap:14, padding:"14px 18px",
                 borderBottom: i<todayClasses.length-1?"1px solid var(--border)":"none",
@@ -298,8 +311,11 @@ function Attendance(){
                 <div style={{ flex:1, minWidth:0 }}>
                   <div style={{ fontWeight:600, fontSize:14.5 }}>{DATA.dispName(c.student)}
                     {c._makeup && <span className="badge" style={{ marginLeft:7, background:'var(--primary-soft)', color:'var(--primary-ink)', fontSize:10.5 }}>🔄 ชดเชย</span>}
-                    {c._groupSize>1 && <span className="badge" style={{ marginLeft:7, background:'var(--surface-2)', color:'var(--text-2)', fontSize:10.5 }}>👥 กลุ่ม {c._groupSize} คน</span>}</div>
+                    {c._groupSize>1 && <span className="badge" style={{ marginLeft:7, background:'var(--surface-2)', color:'var(--text-2)', fontSize:10.5 }}>👥 กลุ่ม {c._groupSize} คน</span>}
+                    {reply==='cancelled' && <span className="badge" style={{ marginLeft:7, background:'var(--warn-soft)', color:'var(--warn-ink,#92400e)', fontSize:10.5 }}>🙏 ผู้ปกครองแจ้งลาแล้ว</span>}
+                    {reply==='confirmed' && <span className="badge" style={{ marginLeft:7, background:'var(--ok-soft)', color:'var(--ok-ink,#166534)', fontSize:10.5 }}>✓ ยืนยันมาเรียน</span>}</div>
                   <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{cat.icon} {cat.label} · {c.teacher} · {c.room}</div>
+                  {reply==='cancelled' && !st && <div style={{ fontSize:11.5, color:'var(--warn-ink,#92400e)', marginTop:2 }}>แจ้งล่วงหน้าทาง LINE — ควรเลือก "ลา" (ไม่หักคาบ)</div>}
                 </div>
                 {stu && <div className="hide-mobile" style={{ textAlign:"right", marginRight:6 }}>
                   <div style={{ fontSize:12, color:"var(--text-3)" }}>คงเหลือ</div>
