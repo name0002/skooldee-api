@@ -22,8 +22,10 @@ r.get('/', wrap((req, res) => {
   const revenue = seesMoney ? get(
     `SELECT COALESCE(SUM(amount),0) t FROM invoices WHERE school_id = ? AND status='paid' AND substr(paid_at,1,7)=?`,
     sid, month).t : 0;
+  // anything not paid — matching /finance/summary. Counting only 'unpaid' dropped bills whose
+  // slip is awaiting approval, so this KPI and the finance page disagreed on what is owed.
   const outstanding = seesMoney ? get(
-    `SELECT COALESCE(SUM(amount),0) t, COUNT(*) c FROM invoices WHERE school_id = ? AND status='unpaid'`, sid)
+    `SELECT COALESCE(SUM(amount),0) t, COUNT(*) c FROM invoices WHERE school_id = ? AND status <> 'paid'`, sid)
     : { t: 0, c: 0 };
 
   let todayClasses = all(

@@ -145,14 +145,20 @@ function rollbackInvoiceSessions(schoolId, inv) {
   return up.taken;
 }
 
+// The only statuses an invoice may hold. Anything else and the bill falls out of BOTH the
+// revenue query (= 'paid') and the outstanding query, so the money silently disappears.
+const INVOICE_STATUSES = ['unpaid', 'paid', 'pending_verification'];
+
 // compute net amount from a subtotal + discount (returns { subtotal, dtype, dval, amount })
+// dval is clamped to what can actually be deducted, so the stored figure always matches the
+// discount really applied — a "150%" or "฿9,000 off ฿5,000" used to be recorded verbatim
+// and printed on the receipt while only the possible amount came off the total.
 export function applyDiscount(rawSubtotal, rawType, rawValue) {
   const subtotal = Math.max(0, parseInt(rawSubtotal) || 0);
   const dtype = ['percent', 'amount'].includes(rawType) ? rawType : null;
-  const dval = dtype ? Math.max(0, parseInt(rawValue) || 0) : 0;
-  let discount = 0;
-  if (dtype === 'percent') discount = Math.round(subtotal * Math.min(dval, 100) / 100);
-  else if (dtype === 'amount') discount = Math.min(dval, subtotal);
+  const raw = dtype ? Math.max(0, parseInt(rawValue) || 0) : 0;
+  const dval = dtype === 'percent' ? Math.min(raw, 100) : Math.min(raw, subtotal);
+  const discount = dtype === 'percent' ? Math.round(subtotal * dval / 100) : dval;
   return { subtotal, dtype, dval, amount: Math.max(0, subtotal - discount) };
 }
 
@@ -166,12 +172,18 @@ r.post('/invoices', wrap((req, res) => {
   // subtotal defaults to amount when no explicit subtotal sent (back-compat)
   const { subtotal, dtype, dval, amount } = applyDiscount(b.subtotal != null ? b.subtotal : b.amount, b.discount_type, b.discount_value);
   const category = (b.category && String(b.category).trim()) ? String(b.category).trim() : null;
+  // reject an unknown status rather than storing it: a bill in a status no query matches is
+  // money that shows up in neither revenue nor outstanding
+  if (b.status != null && b.status !== '' && !INVOICE_STATUSES.includes(b.status)) {
+    throw bad(`invalid status (expected ${INVOICE_STATUSES.join(' | ')})`);
+  }
+  const status = INVOICE_STATUSES.includes(b.status) ? b.status : 'unpaid';
   const result = run(
     'INSERT INTO invoices (school_id, student_id, package_id, amount, status, note, payment_method, subtotal, discount_type, discount_value, category) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-    req.schoolId, b.student_id, b.package_id || null, amount, b.status || 'unpaid', b.note || null, method, subtotal, dtype, dval, category);
+    req.schoolId, b.student_id, b.package_id || null, amount, status, b.note || null, method, subtotal, dtype, dval, category);
 
   const invId = Number(result.lastInsertRowid);
-  if ((b.status || 'unpaid') === 'paid') {
+  if (status === 'paid') {
     // created already-paid → stamp paid_at and apply the renewal top-up now
     run("UPDATE invoices SET paid_at = ? WHERE id = ? AND school_id = ?", todayBkk(), invId, req.schoolId);
     promoteLeadOnPayment(req.schoolId, b.student_id);
@@ -356,9 +368,11 @@ r.get('/summary', wrap((req, res) => {
   const revenue = get(
     `SELECT COALESCE(SUM(amount),0) total, COUNT(*) count FROM invoices
       WHERE school_id = ? AND status = 'paid' AND substr(paid_at,1,7) = ?`, sid, month);
+  // "not paid" rather than an explicit list, so a bill left in an unexpected status still
+  // counts as money owed instead of vanishing from the books entirely
   const outstanding = get(
     `SELECT COALESCE(SUM(amount),0) total, COUNT(*) count FROM invoices
-      WHERE school_id = ? AND status IN ('unpaid', 'pending_verification')`, sid);
+      WHERE school_id = ? AND status <> 'paid'`, sid);
   res.json({ month, revenue, outstanding });
 }));
 

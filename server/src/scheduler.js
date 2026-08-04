@@ -251,7 +251,12 @@ export async function runAutoBilling() {
              AND status IN ('unpaid','pending_verification') LIMIT 1`, school.id, s.id, s.billing_package_id);
         if (open) continue;
         const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', s.billing_package_id, school.id);
-        if (!pkg) continue;
+        if (!pkg) {
+          // shouldn't happen now that deleting a package in use is blocked, but a config
+          // left dangling from before would otherwise stop billing in total silence
+          console.warn(`[auto-billing] student ${s.id} points at missing package ${s.billing_package_id} — not billed`);
+          continue;
+        }
         const { subtotal, dtype, dval, amount } = applyDiscount(pkg.price, s.billing_discount_type, s.billing_discount_value);
         if (amount <= 0) continue; // free / 100%-discount student — don't issue a ฿0 invoice
         const category = s.billing_category || s.category || null;

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { all, get, run } from '../db.js';
-import { wrap, bad, hhmm, minutesUntilBkk } from '../util.js';
+import { wrap, bad, hhmm, minutesUntilBkk, todayBkk } from '../util.js';
 import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
 import { planAllows } from '../plans.js';
@@ -455,7 +455,10 @@ async function notifyNewEnrollment(school, data) {
 //    ?slug=<school slug>    → a new prospect books (sees public|both, e.g. trials)
 // ============================================================================
 
-const todayStr = () => new Date().toISOString().slice(0, 10);
+// Bangkok's calendar day. With the UTC one, between midnight and 07:00 "today" was still
+// yesterday — the booking page listed sessions that had already happened, and a parent could
+// request a make-up for a date in the past.
+const todayStr = () => todayBkk();
 const seatsTaken = (sessionId) =>
   get(`SELECT COUNT(*) AS n FROM bookings WHERE session_id = ? AND status IN ('booked','attended')`, sessionId).n;
 

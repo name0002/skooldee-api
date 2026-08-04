@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { all, get, run } from '../db.js';
-import { wrap, required, bad, hhmm } from '../util.js';
+import { wrap, required, bad, hhmm, todayBkk } from '../util.js';
 import { requirePage } from '../auth.js';
 
 const r = Router();
@@ -59,7 +59,9 @@ r.get('/:id/payslip', wrap((req, res) => {
   if (req.scopeOwn && Number(req.params.id) !== req.teacherId) throw bad('teacher not found', 404);
   const t = get('SELECT * FROM teachers WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!t) throw bad('teacher not found', 404);
-  const month = (req.query.month || new Date().toISOString().slice(0, 7));
+  // Bangkok month — the UTC one rolls over 7 hours early, so opening a payslip on the 1st
+  // before 07:00 defaulted to the month that had just ended
+  const month = (req.query.month || todayBkk().slice(0, 7));
 
   const defRate = t.hourly_rate || 0;
   // one "taught session" = a (slot, date) where attendance was recorded with >=1 present student

@@ -39,8 +39,22 @@ r.patch('/:id', requireRole('owner', 'admin'), wrap((req, res) => {
 }));
 
 r.delete('/:id', requireRole('owner', 'admin'), wrap((req, res) => {
-  const result = run('DELETE FROM packages WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
-  if (!result.changes) throw bad('package not found', 404);
+  const p = get('SELECT id, name FROM packages WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
+  if (!p) throw bad('package not found', 404);
+  // Students set to auto-renew on this package would just stop being billed: runAutoBilling
+  // can't find the package and skips them, with nothing said to anyone. Make the admin move
+  // them to another package first rather than letting the revenue quietly stop.
+  const users = all(
+    `SELECT s.name, s.nickname FROM students s
+      WHERE s.school_id = ? AND s.billing_package_id = ? AND s.billing_enabled = 1 AND s.status = 'active'`,
+    req.schoolId, p.id);
+  if (users.length) {
+    const names = users.slice(0, 3).map((s) => s.nickname || s.name).join(', ');
+    throw bad(
+      `ลบไม่ได้ — มีนักเรียน ${users.length} คนตั้งบิลอัตโนมัติไว้กับแพ็กเกจนี้ (${names}${users.length > 3 ? ' และอื่นๆ' : ''}) ` +
+      'กรุณาเปลี่ยนแพ็กเกจของนักเรียนเหล่านี้ก่อน มิฉะนั้นระบบจะหยุดออกบิลให้เงียบๆ');
+  }
+  run('DELETE FROM packages WHERE id = ? AND school_id = ?', p.id, req.schoolId);
   res.json({ ok: true });
 }));
 
