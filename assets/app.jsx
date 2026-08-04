@@ -737,10 +737,25 @@ function AuthRoot(){
       };
 
       /* -- wire deleteInvoice → DELETE /api/finance/invoices/:id -- */
+      // returns how many sessions the server took back (deleting a paid bill reverses its
+      // renewal), so the caller can say so instead of leaving a silent free course
       DATA.deleteInvoice = async function(localInv){
-        if(localInv._dbId) await window.API.deleteInvoice(localInv._dbId);
+        let res = null;
+        if(localInv._dbId) res = await window.API.deleteInvoice(localInv._dbId);
         DATA.INVOICES = DATA.INVOICES.filter(x=>x!==localInv && x._dbId!==localInv._dbId);
+        if(DATA.reloadStudents) DATA.reloadStudents().catch(()=>{});
         bumpData();
+        return res;
+      };
+
+      /* -- wire unpayInvoice → POST /api/finance/invoices/:id/unpay -- */
+      DATA.unpayInvoice = async function(localInv){
+        const res = await window.API.unpayInvoice(localInv._dbId);
+        const row = DATA.INVOICES.find(x=>x._dbId===localInv._dbId);
+        if(row){ row.status='pending'; row.paid_at=null; }
+        if(DATA.reloadStudents) DATA.reloadStudents().catch(()=>{});
+        bumpData();
+        return res;
       };
 
       /* -- wire updateInvoice → PATCH /api/finance/invoices/:id -- */

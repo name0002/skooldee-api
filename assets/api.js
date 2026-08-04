@@ -108,6 +108,7 @@
     patchInvoice:   function (id, d) { return req('/api/finance/invoices/'+id,        { method: 'PATCH',  body: JSON.stringify(d) }); },
     payInvoice:     function (id)    { return req('/api/finance/invoices/'+id+'/pay',{ method: 'POST' }); },
     deleteInvoice:  function (id)    { return req('/api/finance/invoices/'+id,        { method: 'DELETE' }); },
+    unpayInvoice:   function (id)    { return req('/api/finance/invoices/'+id+'/unpay',{ method: 'POST' }); },
     invoiceSlip:    function (id)    { return req('/api/finance/invoices/'+id+'/slip'); },
     uploadInvoiceSlip: function (id, image) { return req('/api/finance/invoices/'+id+'/slip', { method:'POST', body: JSON.stringify({ image }) }); },
     approveSlip:    function (id)    { return req('/api/finance/invoices/'+id+'/approve-slip', { method:'POST' }); },

@@ -2608,12 +2608,29 @@ function Finance(){
   };
 
   const delInv = async(inv)=>{
-    if(!confirm(`ยกเลิกบิล ${inv.id}? บิลจะถูกลบออกจากระบบถาวร`)) return;
+    // a paid bill isn't just a row — it granted sessions, and deleting it takes them back
+    const wasPaid = inv.status==='paid';
+    const msg = wasPaid
+      ? `ยกเลิกบิล ${inv.id} ที่ชำระแล้ว?\n\nรายได้จะถูกตัดออกจากยอดเดือนนี้ และคาบเรียนที่บิลนี้เติมให้จะถูกดึงคืนด้วย\nบิลจะถูกลบออกจากระบบถาวร`
+      : `ยกเลิกบิล ${inv.id}? บิลจะถูกลบออกจากระบบถาวร`;
+    if(!confirm(msg)) return;
     try{
-      if(DATA._isLiveMode && DATA.deleteInvoice){ await DATA.deleteInvoice(inv); }
+      let res = null;
+      if(DATA._isLiveMode && DATA.deleteInvoice){ res = await DATA.deleteInvoice(inv); }
       else { DATA.INVOICES = DATA.INVOICES.filter(x=>x!==inv); bumpData(); }
-      showToast("ยกเลิกบิลแล้ว");
+      const n = res && res.sessions_reverted;
+      showToast(n ? `ยกเลิกบิลแล้ว · ดึงคืน ${n} คาบ` : "ยกเลิกบิลแล้ว");
     }catch(e){ showToast("ยกเลิกไม่สำเร็จ ❌"); }
+  };
+
+  // undo a payment recorded by mistake — reverses the top-up, bill goes back to unpaid
+  const unpayInv = async(inv)=>{
+    if(!confirm(`ยกเลิกการชำระของบิล ${inv.id}?\n\nบิลจะกลับไปเป็น "ค้างชำระ" และคาบเรียนที่เติมให้จะถูกดึงคืน\nใช้เมื่อบันทึกรับเงินผิด`)) return;
+    try{
+      const res = await DATA.unpayInvoice(inv);
+      const n = res && res.sessions_reverted;
+      showToast(n ? `ยกเลิกการชำระแล้ว · ดึงคืน ${n} คาบ` : "ยกเลิกการชำระแล้ว");
+    }catch(e){ showToast(e.message||"ทำรายการไม่สำเร็จ ❌"); }
   };
 
   return (
@@ -2718,6 +2735,10 @@ function Finance(){
                         </>
                       ) : inv.status!=='paid' ? (
                         <button className="btn btn-soft btn-sm" onClick={()=>payInv(inv)}>รับเงิน</button>
+                      ) : DATA._isLiveMode && DATA.unpayInvoice ? (
+                        <button className="btn btn-ghost btn-sm" title="บันทึกรับเงินผิด — คืนสถานะค้างชำระและดึงคาบคืน"
+                          style={{ fontSize:12, padding:'4px 8px', whiteSpace:'nowrap' }}
+                          onClick={()=>unpayInv(inv)}>↩ ยกเลิกการชำระ</button>
                       ) : null}
                     </div>
                   </td>

@@ -63,13 +63,16 @@ r.get('/:id/payslip', wrap((req, res) => {
 
   const defRate = t.hourly_rate || 0;
   // one "taught session" = a (slot, date) where attendance was recorded with >=1 present student
+  // Pay whoever was recorded as teaching that day (attendance.teacher_id), not whoever the
+  // slot belongs to today — otherwise handing a class over moved every past lesson's pay
+  // with it. Rows written before that column fall back to the slot's teacher.
   const sessions = all(
     `SELECT a.date, a.slot_id, sl.start_min, sl.end_min, sl.category, sl.rate AS rate, sl.is_group AS is_group,
             COUNT(*) AS marks,
             SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present
        FROM attendance a
        JOIN schedule_slots sl ON sl.id = a.slot_id
-      WHERE sl.teacher_id = ? AND a.school_id = ? AND substr(a.date,1,7) = ?
+      WHERE COALESCE(a.teacher_id, sl.teacher_id) = ? AND a.school_id = ? AND substr(a.date,1,7) = ?
       GROUP BY a.slot_id, a.date
       ORDER BY a.date`, t.id, req.schoolId, month);
 
@@ -92,7 +95,7 @@ r.get('/:id/payslip', wrap((req, res) => {
             SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present
        FROM attendance a
        JOIN schedule_exceptions e ON e.id = a.exception_id
-      WHERE e.teacher_id = ? AND e.type = 'makeup' AND a.school_id = ? AND substr(a.date,1,7) = ?
+      WHERE COALESCE(a.teacher_id, e.teacher_id) = ? AND e.type = 'makeup' AND a.school_id = ? AND substr(a.date,1,7) = ?
       GROUP BY e.id
       ORDER BY e.date`, t.id, req.schoolId, month);
   for (const m of makeups.filter((x) => x.present > 0)) {

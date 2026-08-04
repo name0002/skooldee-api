@@ -435,6 +435,11 @@ export function initSchema() {
   // cycle on an exhausted course. NULL = a row written before this column existed; those fall
   // back to inferring it from the status, which is what the old code effectively did.
   addCol('ALTER TABLE attendance ADD COLUMN session_consumed INTEGER');
+  // who actually taught this class. Payroll used to resolve the teacher through the slot's
+  // CURRENT teacher_id, so handing a class to someone else moved every past lesson's pay
+  // with it. Stamped when the mark is made; NULL on older rows, which still fall back to
+  // the slot/exception teacher.
+  addCol('ALTER TABLE attendance ADD COLUMN teacher_id INTEGER');
   addCol('ALTER TABLE students ADD COLUMN goal TEXT');
   addCol('ALTER TABLE students ADD COLUMN email TEXT');
   addCol('ALTER TABLE students ADD COLUMN packages_json TEXT');

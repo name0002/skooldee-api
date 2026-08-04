@@ -293,17 +293,18 @@ async function runMonthly(prevYm) {
 function teacherMonth(schoolId, t, month) {
   const defRate = t.hourly_rate || 0;
   let minutes = 0, pay = 0, sessions = 0;
+  // matches /payslip: credit the teacher recorded on the mark, not the slot's current owner
   const slotRows = all(
     `SELECT sl.start_min, sl.end_min, sl.rate AS rate,
             SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present
        FROM attendance a JOIN schedule_slots sl ON sl.id = a.slot_id
-      WHERE sl.teacher_id = ? AND a.school_id = ? AND substr(a.date,1,7) = ?
+      WHERE COALESCE(a.teacher_id, sl.teacher_id) = ? AND a.school_id = ? AND substr(a.date,1,7) = ?
       GROUP BY a.slot_id, a.date`, t.id, schoolId, month);
   const exRows = all(
     `SELECT e.start_min, e.end_min, e.rate AS rate,
             SUM(CASE WHEN a.status = 'present' THEN 1 ELSE 0 END) AS present
        FROM attendance a JOIN schedule_exceptions e ON e.id = a.exception_id
-      WHERE e.teacher_id = ? AND e.type = 'makeup' AND a.school_id = ? AND substr(a.date,1,7) = ?
+      WHERE COALESCE(a.teacher_id, e.teacher_id) = ? AND e.type = 'makeup' AND a.school_id = ? AND substr(a.date,1,7) = ?
       GROUP BY e.id`, t.id, schoolId, month);
   for (const row of [...slotRows, ...exRows]) {
     if (!row.present) continue;

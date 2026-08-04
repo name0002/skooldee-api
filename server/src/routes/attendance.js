@@ -219,17 +219,21 @@ r.post('/', requirePage('attendance', 'manage'), wrap((req, res) => {
   // A status that can't consume a session is definitively 0 — only a consuming row may
   // stay NULL, which marks it as "written before this column existed" for the fallback.
   const consumedFlag = nowConsuming ? sessionConsumed : 0;
+  // Freeze who taught it. Resolved from the class NOW, because reassigning the slot later
+  // must not move this lesson's pay to whoever inherits it. An existing row keeps the
+  // teacher it was first marked with.
+  const teacherId = existing && existing.teacher_id != null ? existing.teacher_id : classTeacherId(b);
   let recId = existing ? existing.id : null;
   if (b.status === 'clear') {
     if (existing) run('DELETE FROM attendance WHERE id = ? AND school_id = ?', existing.id, req.schoolId);
     recId = null;
   } else if (existing) {
-    run('UPDATE attendance SET status = ?, points_awarded = ?, slot_id = ?, exception_id = ?, session_consumed = ? WHERE id = ? AND school_id = ?',
-      b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.slot_id || null, b.exception_id || null, consumedFlag, existing.id, req.schoolId);
+    run('UPDATE attendance SET status = ?, points_awarded = ?, slot_id = ?, exception_id = ?, session_consumed = ?, teacher_id = ? WHERE id = ? AND school_id = ?',
+      b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.slot_id || null, b.exception_id || null, consumedFlag, teacherId, existing.id, req.schoolId);
   } else {
     const result = run(
-      'INSERT INTO attendance (school_id, student_id, slot_id, date, status, points_awarded, exception_id, session_consumed) VALUES (?,?,?,?,?,?,?,?)',
-      req.schoolId, student.id, b.slot_id || null, date, b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.exception_id || null, consumedFlag);
+      'INSERT INTO attendance (school_id, student_id, slot_id, date, status, points_awarded, exception_id, session_consumed, teacher_id) VALUES (?,?,?,?,?,?,?,?,?)',
+      req.schoolId, student.id, b.slot_id || null, date, b.status, nowPresent ? POINTS_PER_ATTEND : 0, b.exception_id || null, consumedFlag, teacherId);
     recId = Number(result.lastInsertRowid);
   }
 

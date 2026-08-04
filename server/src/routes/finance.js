@@ -93,6 +93,58 @@ function applyRenewal(student, pkg, category) {
   };
 }
 
+// Undo what a paid renewal granted. The inverse of applyRenewal, used when a settled
+// invoice is cancelled or un-paid — otherwise the money came off the books while the
+// sessions it bought stayed on the student, i.e. a free course for one click.
+// applyRenewal overwrites sessions_total, so the pre-renewal total can't be recovered
+// exactly; we take the package's sessions back off both figures and floor at zero, which
+// leaves a student who bought nothing with nothing.
+function reverseRenewal(student, pkg, category) {
+  let pj = [];
+  try { pj = student.packages_json ? JSON.parse(student.packages_json) : []; } catch { pj = []; }
+  if (!Array.isArray(pj)) pj = [];
+  const cat = category || student.category || null;
+  let entry = pj.find((p) => (p.category || null) === cat);
+  if (!entry && pj.length && !category) entry = pj[0];
+
+  if (!entry) {
+    // no structured record (legacy single-course student) → adjust the aggregate only
+    return {
+      packages_json: student.packages_json,
+      sessions_remaining: Math.max(0, (student.sessions_remaining || 0) - pkg.sessions),
+      sessions_total: Math.max(0, (student.sessions_total || 0) - pkg.sessions),
+      course_expires_at: student.course_expires_at,
+      taken: Math.min(pkg.sessions, student.sessions_remaining || 0),
+    };
+  }
+  const taken = Math.min(pkg.sessions, entry.sessions_remaining || 0);
+  entry.sessions_remaining = Math.max(0, (entry.sessions_remaining || 0) - pkg.sessions);
+  entry.sessions_total = Math.max(entry.sessions_remaining, (entry.sessions_total || 0) - pkg.sessions);
+  if ((entry.round || 1) > 1) entry.round -= 1;
+  if (entry.sessions_remaining === 0) delete entry.expires_at; // no course left to expire
+  const expDates = pj.map((p) => p.expires_at).filter(Boolean).sort();
+  return {
+    packages_json: JSON.stringify(pj),
+    sessions_remaining: pj.reduce((a, p) => a + (p.sessions_remaining || 0), 0),
+    sessions_total: pj.reduce((a, p) => a + (p.sessions_total || 0), 0),
+    course_expires_at: expDates[0] || null,
+    taken,
+  };
+}
+
+// Roll back the sessions a paid invoice granted, if it granted any. Returns how many were
+// taken back (0 when the invoice had no package, or the package has since been deleted).
+function rollbackInvoiceSessions(schoolId, inv) {
+  if (!inv.package_id) return 0;
+  const pkg = get('SELECT * FROM packages WHERE id = ? AND school_id = ?', inv.package_id, schoolId);
+  const student = get('SELECT * FROM students WHERE id = ? AND school_id = ?', inv.student_id, schoolId);
+  if (!pkg || !student) return 0;
+  const up = reverseRenewal(student, pkg, inv.category);
+  run('UPDATE students SET sessions_remaining = ?, sessions_total = ?, packages_json = ?, course_expires_at = ? WHERE id = ? AND school_id = ?',
+    up.sessions_remaining, up.sessions_total, up.packages_json, up.course_expires_at, student.id, schoolId);
+  return up.taken;
+}
+
 // compute net amount from a subtotal + discount (returns { subtotal, dtype, dval, amount })
 export function applyDiscount(rawSubtotal, rawType, rawValue) {
   const subtotal = Math.max(0, parseInt(rawSubtotal) || 0);
@@ -145,6 +197,17 @@ r.patch('/invoices/:id', wrap((req, res) => {
   if (!inv) throw bad('invoice not found', 404);
   const b = req.body || {};
 
+  // A settled invoice is a record of money that changed hands. Re-pricing it silently moved
+  // the month's revenue, and swapping its package left the sessions already granted alone.
+  // Bookkeeping details (note, payment method) are still fixable; the money is not.
+  if (inv.status === 'paid') {
+    const locked = ['student_id', 'package_id', 'subtotal', 'discount_type', 'discount_value', 'amount', 'category'];
+    const attempted = locked.filter((f) => b[f] !== undefined && b[f] !== inv[f]);
+    if (attempted.length) {
+      throw bad('ใบแจ้งหนี้นี้ชำระแล้ว แก้ยอด/แพ็กเกจไม่ได้ — ถ้าบันทึกผิด กด "ยกเลิกการชำระ" ก่อน แล้วค่อยแก้');
+    }
+  }
+
   let studentId = inv.student_id;
   if (b.student_id !== undefined && b.student_id !== inv.student_id) {
     const s = get('SELECT id FROM students WHERE id = ? AND school_id = ?', b.student_id, req.schoolId);
@@ -170,11 +233,27 @@ r.patch('/invoices/:id', wrap((req, res) => {
   res.json(get('SELECT * FROM invoices WHERE id = ?', inv.id));
 }));
 
-// DELETE /api/finance/invoices/:id — void/remove an invoice issued by mistake
+// DELETE /api/finance/invoices/:id — void/remove an invoice issued by mistake.
+// Deleting a PAID invoice takes the revenue off the books, so it must also take back the
+// sessions that payment bought; leaving them behind handed out a free course.
 r.delete('/invoices/:id', wrap((req, res) => {
-  const result = run('DELETE FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
-  if (!result.changes) throw bad('invoice not found', 404);
-  res.json({ ok: true });
+  const inv = get('SELECT * FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
+  if (!inv) throw bad('invoice not found', 404);
+  const reverted = inv.status === 'paid' ? rollbackInvoiceSessions(req.schoolId, inv) : 0;
+  run('DELETE FROM invoices WHERE id = ? AND school_id = ?', inv.id, req.schoolId);
+  res.json({ ok: true, sessions_reverted: reverted });
+}));
+
+// POST /api/finance/invoices/:id/unpay — undo a payment recorded by mistake: reverse the
+// renewal top-up and put the bill back to unpaid. The symmetric partner of /pay, and what
+// an owner should reach for instead of editing or deleting a settled invoice.
+r.post('/invoices/:id/unpay', wrap((req, res) => {
+  const inv = get('SELECT * FROM invoices WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
+  if (!inv) throw bad('invoice not found', 404);
+  if (inv.status !== 'paid') throw bad('ใบแจ้งหนี้นี้ยังไม่ได้ชำระ');
+  const reverted = rollbackInvoiceSessions(req.schoolId, inv);
+  run("UPDATE invoices SET status = 'unpaid', paid_at = NULL WHERE id = ? AND school_id = ?", inv.id, req.schoolId);
+  res.json({ ...get('SELECT * FROM invoices WHERE id = ?', inv.id), sessions_reverted: reverted });
 }));
 
 // POST /api/finance/invoices/:id/approve-slip — admin confirms a parent-submitted slip → paid
