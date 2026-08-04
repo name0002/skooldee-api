@@ -40,13 +40,12 @@ export function required(body, fields) {
 export const hhmm = (min) =>
   `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
 
-export const today = () => new Date().toISOString().slice(0, 10);
-
-// "Today" as YYYY-MM-DD in Asia/Bangkok (fixed UTC+7, no DST — always correct). Use this
-// instead of today()/new Date() for anything a Thai business owner reads as "today" or
-// "this month": payment timestamps and revenue-report bucketing. today() (UTC) rolls over
-// 7 hours early — a payment marked paid at 01:00 Bangkok time (still 18:00 UTC the day
-// before) was landing in the WRONG month's revenue total.
+// "Today" as YYYY-MM-DD in Asia/Bangkok (fixed UTC+7, no DST — always correct). This is the
+// ONLY "today" the app should use: a school day, a payment date and a course expiry are all
+// read in Bangkok time. The UTC date rolls over 7 hours early, so between midnight and 07:00
+// it is still yesterday — that put payments in the wrong month, dated attendance a day back,
+// and shortened every course bought overnight by a day. (A plain UTC `today()` helper used
+// to live here; every caller has been moved to this one.)
 export const todayBkk = () => new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 
 // { y, m } (m = 1-indexed) of todayBkk() — the anchor for "current month" in revenue
@@ -67,8 +66,11 @@ export function minutesUntilBkk(dateISO, startMin) {
 
 // add N days to a YYYY-MM-DD date (or today if omitted) → YYYY-MM-DD. Used to turn a
 // package's validity window (valid_days) into a concrete enrollment expiry date.
+// Anchored on the Bangkok date, not the UTC one: a course bought at 01:00 Bangkok is still
+// UTC "yesterday", so a 30-day package used to expire after 29 days for anyone enrolling
+// between midnight and 07:00.
 export function addDaysISO(days, from) {
-  const base = new Date(((from && /^\d{4}-\d{2}-\d{2}/.test(from)) ? from.slice(0, 10) : today()) + 'T00:00:00Z');
+  const base = new Date(((from && /^\d{4}-\d{2}-\d{2}/.test(from)) ? from.slice(0, 10) : todayBkk()) + 'T00:00:00Z');
   base.setUTCDate(base.getUTCDate() + (Number(days) || 0));
   return base.toISOString().slice(0, 10);
 }
@@ -93,7 +95,9 @@ export function courseExpiryInfo(student, soonDays = 7) {
   if (!items.length) return { has: false };
   items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const soonest = items[0];
-  const daysLeft = Math.round((new Date(soonest.date + 'T00:00:00Z') - new Date(today() + 'T00:00:00Z')) / 86400000);
+  // measured against the Bangkok date — against UTC, a course expiring today still read as
+  // "1 day left" for anyone looking before 07:00
+  const daysLeft = Math.round((new Date(soonest.date + 'T00:00:00Z') - new Date(todayBkk() + 'T00:00:00Z')) / 86400000);
   return {
     has: true, expires_at: soonest.date, category: soonest.category, name: soonest.name,
     expired: daysLeft < 0, days_left: daysLeft, soon: daysLeft >= 0 && daysLeft <= soonDays,

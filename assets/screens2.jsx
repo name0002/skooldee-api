@@ -1376,7 +1376,7 @@ function AssessModal({ student, onClose, onDone }){
   const [cat, setCat] = useState(cats[0]);
   const [scores, setScores] = useState({});
   const [note, setNote] = useState("");
-  const [date, setDate] = useState(()=> new Date().toISOString().slice(0,10));
+  const [date, setDate] = useState(()=> DATA.bkkDate());
   const [busy, setBusy] = useState(false);
   useEffect(()=>{ const h=(e)=>e.key==="Escape"&&onClose(); window.addEventListener("keydown",h); return ()=>window.removeEventListener("keydown",h); },[]);
 
@@ -1507,7 +1507,7 @@ function AddStudentDrawer({ onClose, onSaved }){
 
   const expiryOn = !!DATA.COURSE_EXPIRY_ENABLED;
   // today + N days → YYYY-MM-DD, for prefilling expiry from a package's validity window
-  const isoPlus = (n)=>{ if(!(Number(n)>0)) return ''; const d=new Date(); d.setDate(d.getDate()+Number(n)); return d.toISOString().slice(0,10); };
+  const isoPlus = (n)=> Number(n)>0 ? DATA.bkkDate(Number(n)) : '';
 
   // multi-package enrollments (one line per subject/course the student takes)
   const [enrollments, setEnrollments] = useState(()=>{
@@ -1612,7 +1612,7 @@ function AddStudentDrawer({ onClose, onSaved }){
           full:payload.name, cats:(payload.categories&&payload.categories.length)?payload.categories.slice():(payload.category?[payload.category]:[]),
           teacher:DATA.TEACHER_BY_CAT&&DATA.TEACHER_BY_CAT[payload.category]||'-',
           balance:0, dur:60,
-          joined:DATA.TODAY_KEY||new Date().toISOString().slice(0,10),
+          joined:DATA.TODAY_KEY||DATA.bkkDate(),
           phone:payload.parent_phone||'-', guardian:payload.parent_name||'-',
           line_id:null, points:0, referral_code:null,
         }, payload, { remaining:payload.sessions_remaining, pkg:payload.sessions_total, age:payload.age||'-' }));
@@ -1883,7 +1883,7 @@ function ImportStudentsDrawer({ onClose, onDone }){
             id:'s'+Date.now()+Math.random().toString(36).slice(2,5), _dbId:null,
             full:p.name, cats:p.categories.length?p.categories.slice():(p.category?[p.category]:[]),
             teacher:DATA.TEACHER_BY_CAT&&DATA.TEACHER_BY_CAT[p.category]||'-',
-            balance:0, dur:60, joined:DATA.TODAY_KEY||new Date().toISOString().slice(0,10),
+            balance:0, dur:60, joined:DATA.TODAY_KEY||DATA.bkkDate(),
             phone:p.parent_phone||'-', guardian:'-', line_id:null, points:0, referral_code:null,
             status:'active', age:'-', remaining:p.sessions_remaining, pkg:p.sessions_total,
           }, p));
@@ -2198,7 +2198,7 @@ function EvaluateModal({ teacher, onClose, onDone }){
   const [templateId, setTemplateId] = useState(null);
   const [scores, setScores] = useState({});
   const [comments, setComments] = useState("");
-  const [date, setDate] = useState(()=> new Date().toISOString().slice(0,10));
+  const [date, setDate] = useState(()=> DATA.bkkDate());
   const [busy, setBusy] = useState(false);
   useEffect(()=>{ const h=(e)=>e.key==="Escape"&&onClose(); window.addEventListener("keydown",h); return ()=>window.removeEventListener("keydown",h); },[]);
   useEffect(()=>{
@@ -2864,7 +2864,7 @@ function CreateInvoiceDrawer({ onClose, onSaved, inv }){
           id:'INV-'+String(idx).padStart(4,'0'), _dbId:null,
           student:stu?.name||'-', course:payload.note||'คอร์สเรียน',
           amount:net, subtotal:sub, discount_type:payload.discount_type, discount_value:payload.discount_value,
-          date:new Date().toISOString().slice(0,10),
+          date:DATA.bkkDate(),
           payment_method:method, method:methodLabel, status:'pending',
           _packageDbId:pkg?._dbId||null, _studentDbId:stu?._dbId||null,
         });

@@ -878,7 +878,9 @@ function SubscriptionCard({ showToast }){
           <div style={{ fontWeight:700, fontSize:15.5, color: expired?'var(--danger)':'var(--primary-ink)' }}>
             {PLAN_LABELS[curPlan] || curPlan}
             {!expired && daysLeft!==null && curPlan==='trial' && <span style={{ fontWeight:500, fontSize:12.5, color:'var(--text-3)' }}> · เหลือ {daysLeft} วัน</span>}
-            {isPaid && expires && <span style={{ fontWeight:500, fontSize:12.5, color:'var(--text-3)' }}> · ต่ออายุ {expires.toISOString().slice(0,10)}</span>}
+            {/* show the stored date as-is — re-serialising the parsed Date through
+                toISOString() shifts it a day for anyone east of UTC */}
+            {isPaid && school.plan_expires && <span style={{ fontWeight:500, fontSize:12.5, color:'var(--text-3)' }}> · ต่ออายุ {String(school.plan_expires).slice(0,10)}</span>}
           </div>
         </div>
         {isPaid && (

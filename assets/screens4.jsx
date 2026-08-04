@@ -93,8 +93,7 @@ function Homework(){
     showToast(h.status==="done" ? "ทำเครื่องหมายว่ายังไม่ส่ง" : "บันทึกว่าส่งแล้ว ✓");
   };
   const repeatGroup = (g)=>{
-    const nd=new Date(); nd.setDate(nd.getDate()+7);
-    setPreset({ title:g.title, detail:(g.detail&&g.detail!=="-")?g.detail:"", sids:hwBatchSids(g), due:nd.toISOString().slice(0,10) });
+    setPreset({ title:g.title, detail:(g.detail&&g.detail!=="-")?g.detail:"", sids:hwBatchSids(g), due:DATA.bkkDate(7) });
     setAssign(true);
   };
   const deleteGroup = (g)=>{
@@ -247,7 +246,7 @@ function HomeworkAssign({ onClose, onSaved, presetSids, preset }){
   const [detail, setDetail] = useState(()=> preset?preset.detail||"":"");
   const [tplSaved, setTplSaved] = useState(false);
   // default due date = 7 days from today (or carried from the batch we're repeating)
-  const [due, setDue] = useState(()=>{ if(preset&&preset.due) return preset.due; const d=new Date(); d.setDate(d.getDate()+7); return d.toISOString().slice(0,10); });
+  const [due, setDue] = useState(()=> (preset&&preset.due) || DATA.bkkDate(7));
   // default the LINE-notify checkbox from the school's "เมื่อมอบหมายการบ้าน" pref (default ON)
   const [notify, setNotify] = useState(()=>{
     try{ const p=DATA._schoolRaw&&DATA._schoolRaw.notify_prefs; const o=typeof p==='string'?JSON.parse(p):p; return !o || o.homework!==false; }

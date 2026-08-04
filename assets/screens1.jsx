@@ -7,16 +7,9 @@ function ClassConfirmCard(){
   const [when, setWhen] = React.useState('tomorrow');   // today | tomorrow
   const [rows, setRows] = React.useState(null);          // null = loading
   // Date must match the server, which stamps confirmations with the Asia/Bangkok date
-  // (scheduler.bkkNow). Plain toISOString() is UTC, so before 07:00 Bangkok it rolls back
-  // a day → we'd query the wrong date and every student looks "รอตอบ". Compute the BKK
-  // calendar date here too, then apply the day offset.
-  const dateFor = (off)=>{
-    const p = new Intl.DateTimeFormat('en-CA', { timeZone:'Asia/Bangkok', year:'numeric', month:'2-digit', day:'2-digit' }).formatToParts(new Date());
-    const g = (t)=> Number(p.find(x=>x.type===t).value);
-    const d = new Date(Date.UTC(g('year'), g('month')-1, g('day')));
-    d.setUTCDate(d.getUTCDate()+off);
-    return d.toISOString().slice(0,10);
-  };
+  // (scheduler.bkkNow) — query the UTC date instead and before 07:00 Bangkok we'd ask about
+  // yesterday, so every student reads "รอตอบ".
+  const dateFor = (off)=> DATA.bkkDate(off);
   React.useEffect(()=>{
     let alive=true; setRows(null);
     const date = dateFor(when==='today'?0:1);
@@ -422,9 +415,16 @@ function Schedule(){
   const byDay = DATA.DAYS.map((d,di)=> DATA.layoutDay([ ...items.filter(s=>s.day===di).map(s=>({ ...s, _src:s })), ...makeups.filter(m=>m.day===di) ]));
 
   // ---- per-day student counts, broken down by subject (shown in column headers) ----
-  const dayStats = byDay.map(evs=>{
+  // Cancelled classes don't count: a day the teacher is on leave was still reporting a full
+  // "5 คน" next to five struck-through blocks. The cancellation is per (slot, date), which is
+  // why this is resolved here rather than reusing the layout list as-is.
+  const dayStats = byDay.map((evs,di)=>{
     let total=0; const byCat={};
-    evs.forEach(e=>{ const n=(e._studentDbIds&&e._studentDbIds.length)?e._studentDbIds.length:1; total+=n; byCat[e.cat]=(byCat[e.cat]||0)+n; });
+    evs.forEach(e=>{
+      if(e._slotId && cancelByKey[e._slotId+'|'+weekDateStrs[di]]) return;
+      const n=(e._studentDbIds&&e._studentDbIds.length)?e._studentDbIds.length:1;
+      total+=n; byCat[e.cat]=(byCat[e.cat]||0)+n;
+    });
     return { total, byCat };
   });
 
@@ -891,7 +891,7 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
 }
 
 function MakeupDrawer({ onClose, onSave }){
-  const _today = new Date().toISOString().slice(0,10);
+  const _today = DATA.bkkDate();
   const [stuName,setStuName] = useState(DATA.STUDENTS[0]?.name||"");
   const [cat,setCat]         = useState(DATA.STUDENTS[0]?.cats?.[0]||"piano");
   const [date,setDate]       = useState(_today);
@@ -976,7 +976,7 @@ function MakeupDrawer({ onClose, onSave }){
 
 /* ---- Events & holidays: add school-wide markers shown on the week view ---- */
 function EventsDrawer({ onClose, showToast }){
-  const _today = new Date().toISOString().slice(0,10);
+  const _today = DATA.bkkDate();
   const [type,setType]   = useState('event');     // event | holiday
   const [title,setTitle] = useState('');
   const [date,setDate]   = useState(_today);
@@ -1088,7 +1088,7 @@ const LEAVE_TYPES = [
   { key:'other',    label:'อื่น ๆ',  icon:'📝' },
 ];
 function LeaveRequestDrawer({ onClose, showToast }){
-  const _today = new Date().toISOString().slice(0,10);
+  const _today = DATA.bkkDate();
   // scope 'own' = a teacher logging in → the request is always for themselves.
   const scopeOwn = !!(DATA._perms && DATA._perms.scope==='own');
   const selfTeacherId = DATA._userRaw && DATA._userRaw.teacher_id;
@@ -1318,7 +1318,7 @@ function BookableSessionsManager({ onClose, showToast }){
 }
 
 function SessionCreateForm({ onCreated, onErr }){
-  const _today = new Date().toISOString().slice(0,10);
+  const _today = DATA.bkkDate();
   const [kind,setKind]       = useState('group');
   const [title,setTitle]     = useState('');
   const [cat,setCat]         = useState(Object.values(DATA.CATS)[0]?.key||'');

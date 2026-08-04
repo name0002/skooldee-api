@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { wrap, bad, hhmm } from '../util.js';
+import { wrap, bad, hhmm, todayBkk } from '../util.js';
 import { requireRole } from '../auth.js';
 import { pushToParent, pushToTeacher } from '../line-push.js';
 import { alertSchoolAdmins } from '../email.js';
@@ -151,8 +151,15 @@ r.post('/:id/approve', requireRole('owner', 'admin'), wrap((req, res) => {
   // studentId -> { nick, items:[{date, slot}] } so each parent gets ONE consolidated message
   const affected = new Map();
   let cancelledCount = 0;
+  let skippedPast = 0;
+
+  // A leave logged after the fact (sick last week, filed on return) must not rewrite
+  // history: those classes either happened or didn't, and attendance already says which.
+  // Cancelling them would contradict the register and tell parents a past class is "off".
+  const today = todayBkk();
 
   for (const date of dates) {
+    if (date < today) { skippedPast += 1; continue; }
     const slots = all(
       'SELECT * FROM schedule_slots WHERE school_id = ? AND teacher_id = ? AND day_of_week = ?',
       sid, leave.teacher_id, dowOf(date));
@@ -161,13 +168,18 @@ r.post('/:id/approve', requireRole('owner', 'admin'), wrap((req, res) => {
       const existing = get(
         "SELECT id FROM schedule_exceptions WHERE school_id = ? AND slot_id = ? AND date = ? AND type = 'cancel'",
         sid, slot.id, date);
-      if (!existing) {
-        run(
-          `INSERT INTO schedule_exceptions (school_id, slot_id, date, type, note, leave_id)
-           VALUES (?,?,?,'cancel',?,?)`,
-          sid, slot.id, date, 'ครูลา', leave.id);
-        cancelledCount += 1;
-      }
+      if (existing) continue; // already off the timetable — parents were told when it was
+      // today's class may already be marked (morning lesson, leave filed at noon) — leave
+      // a checked-in class alone for the same reason we skip past dates
+      const marked = get(
+        'SELECT id FROM attendance WHERE school_id = ? AND slot_id = ? AND date = ? LIMIT 1',
+        sid, slot.id, date);
+      if (marked) { skippedPast += 1; continue; }
+      run(
+        `INSERT INTO schedule_exceptions (school_id, slot_id, date, type, note, leave_id)
+         VALUES (?,?,?,'cancel',?,?)`,
+        sid, slot.id, date, 'ครูลา', leave.id);
+      cancelledCount += 1;
       const studs = all(
         `SELECT s.id, s.nickname, s.name FROM slot_students ss
            JOIN students s ON s.id = ss.student_id
@@ -197,7 +209,7 @@ r.post('/:id/approve', requireRole('owner', 'admin'), wrap((req, res) => {
     `✅ คำขอลาของคุณ (${thDate(leave.start_date)}${leave.end_date !== leave.start_date ? `–${thDate(leave.end_date)}` : ''}) ได้รับการอนุมัติแล้วค่ะ` +
     (cancelledCount ? `\nระบบงดคลาสในตารางให้ ${cancelledCount} คาบ และแจ้งผู้ปกครองแล้ว` : ''));
 
-  res.json({ ok: true, cancelled_count: cancelledCount, students_notified: affected.size });
+  res.json({ ok: true, cancelled_count: cancelledCount, students_notified: affected.size, skipped_past: skippedPast });
 }));
 
 // POST /api/leaves/:id/unapprove — undo an approval: put the cancelled classes back and

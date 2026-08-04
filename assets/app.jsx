@@ -94,7 +94,7 @@ function mapApiHomework(hw){
     teacher: stu.teacher||'-',
     title: hw.title||'-',
     detail: hw.detail||'-',
-    due: hw.due_date||(new Date()).toISOString().slice(0,10),
+    due: hw.due_date||DATA.bkkDate(),
     status: hw.status||'pending',
     notified: !!hw.notified,
     assigned: (hw.created_at||'').slice(0,10),
@@ -728,7 +728,7 @@ function AuthRoot(){
           discount_type:inv.discount_type||null,
           discount_value:inv.discount_value||0,
           payment_method:inv.payment_method||payload.payment_method||'transfer',
-          date:new Date().toISOString().slice(0,10),
+          date:DATA.bkkDate(),
           method:{ transfer:'โอนเงิน', cash:'เงินสด', qr:'QR Code', card:'บัตรเครดิต' }[inv.payment_method||payload.payment_method]||'-',
           status:'pending',
         });
@@ -773,9 +773,9 @@ function AuthRoot(){
           id:tempId, _dbId:null, _studentDbId:payload._studentDbId,
           student:payload.student||'-', cat:payload.cat||'piano',
           teacher:payload.teacher||'-', title:payload.title||'-',
-          detail:payload.detail||'-', due:payload.due||new Date().toISOString().slice(0,10),
+          detail:payload.detail||'-', due:payload.due||DATA.bkkDate(),
           status:'pending', notified:payload.notified||false,
-          assigned:new Date().toISOString().slice(0,10),
+          assigned:DATA.bkkDate(),
         };
         DATA.HOMEWORK.unshift(temp);
         try{
@@ -820,7 +820,7 @@ function AuthRoot(){
           id:tempId, _dbId:null, _referrerDbId:payload._referrerDbId,
           referrer:payload.referrer||'-', friend:payload.friend||'-',
           phone:payload.phone||'-', cat:payload.cat||'piano',
-          date:new Date().toISOString().slice(0,10),
+          date:DATA.bkkDate(),
           status:'invited', rewarded:false,
         };
         DATA.REFERRALS.unshift(temp);
