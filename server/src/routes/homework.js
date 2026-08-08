@@ -29,10 +29,13 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
   if (!ownsStudent(req, b.student_id)) throw bad('student not found', 404);
   const student = get('SELECT id, name, nickname, recipient_type, age, honorific FROM students WHERE id = ? AND school_id = ?', b.student_id, req.schoolId);
   if (!student) throw bad('student not found', 404);
+  // notified starts at 0 and is only set once LINE actually accepted the push — stamping it
+  // up-front meant a school with no LINE token (or an unlinked parent, or a lapsed plan) saw
+  // "แจ้งแล้ว" against a message that never left the building
   const result = run(
-    'INSERT INTO homework (school_id, student_id, title, detail, due_date, notified) VALUES (?,?,?,?,?,?)',
-    req.schoolId, b.student_id, b.title, b.detail || null, b.due_date || null, b.notify ? 1 : 0);
-  const hw = get('SELECT * FROM homework WHERE id = ?', Number(result.lastInsertRowid));
+    'INSERT INTO homework (school_id, student_id, title, detail, due_date, notified) VALUES (?,?,?,?,?,0)',
+    req.schoolId, b.student_id, b.title, b.detail || null, b.due_date || null);
+  let hw = get('SELECT * FROM homework WHERE id = ?', Number(result.lastInsertRowid));
 
   // explicit "notify" → push to parent's LINE right away (not gated by opt-in prefs)
   let line = null;
@@ -63,7 +66,13 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
       }
     }
     line = await pushToParent(req.schoolId, student.id, text);
+    if (line && line.sent) {
+      run('UPDATE homework SET notified = 1 WHERE id = ? AND school_id = ?', hw.id, req.schoolId);
+      hw = get('SELECT * FROM homework WHERE id = ?', hw.id);
+    }
   }
+  // `line` carries { sent, reason } so the client can say "saved, but LINE didn't go out"
+  // instead of claiming the parent was told
   res.status(201).json({ ...hw, line });
 }));
 

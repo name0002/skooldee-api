@@ -367,7 +367,7 @@ function Attendance(){
       {hwStudent && window.HomeworkAssign && <window.HomeworkAssign
         presetSids={[hwStudent.id]}
         onClose={()=>setHwStudent(null)}
-        onSaved={(notify,n)=>{ setHwStudent(null); showToast(notify?"มอบหมาย + แจ้ง LINE แล้ว ✓":"บันทึกการบ้านแล้ว ✓"); }}/>}
+        onSaved={(notify,n,info)=>{ setHwStudent(null); showToast(window.hwSaveToast ? window.hwSaveToast(notify,n,info) : (n?"บันทึกการบ้านแล้ว ✓":"มอบหมายไม่สำเร็จ ❌")); }}/>}
       {toast}
     </div>
   );

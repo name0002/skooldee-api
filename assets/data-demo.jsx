@@ -358,7 +358,13 @@ let HOMEWORK = (()=>{ try{ const s=localStorage.getItem(PFX+"homework"); if(s) r
 function persistHW(){ localStorage.setItem(PFX+"homework", JSON.stringify(HOMEWORK)); }
 function addHomework(hw){ HOMEWORK.unshift({ id:"h"+Date.now(), status:"pending", notified:false, assigned:NOW_KEY, ...hw }); persistHW(); }
 function updateHomework(id, patch){ const h=HOMEWORK.find(x=>x.id===id); if(h){ Object.assign(h, patch); persistHW(); } }
-const isOverdue = (hw)=> hw.status==="pending" && hw.due < NOW_KEY;
+// "Today" for the overdue check. NOW_KEY is the demo dataset's frozen date; in live mode
+// app.jsx replaces DATA.NOW_KEY with the real Bangkok date. Reading it off DATA at call time
+// (rather than closing over the constant) is what makes that override take effect — without
+// it, production compared every due date against 3 June 2026, so nothing assigned after that
+// ever counted as overdue and the "เกินกำหนด" tab stayed empty.
+const isOverdue = (hw)=> hw.status==="pending" && !!hw.due
+  && hw.due < (((window.DATA||{}).NOW_KEY) || NOW_KEY);
 
 const REF_REWARD = 200;
 const REF_FRIEND_BONUS = 100;

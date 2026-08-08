@@ -1,5 +1,20 @@
 /* ============ บ้านมาริ — Homework (ระบบแจ้งการบ้าน) ============ */
 
+/* Toast text for an assignment batch — reports what actually landed, not what was attempted.
+   `info` = { failed, unsent, error }: `failed` never reached the server (a plan without
+   homework rejects every one), `unsent` saved fine but the LINE push didn't go out. */
+function hwSaveToast(notify, n, info){
+  const f = (info && info.failed) || 0;
+  const unsent = (info && info.unsent) || 0;
+  if(!n) return `มอบหมายไม่สำเร็จ ❌ ${(info && info.error && info.error.message) || 'ลองใหม่อีกครั้ง'}`;
+  const who = n>1 ? ` (${n} คน)` : "";
+  let msg = (notify && unsent<n ? "มอบหมาย + แจ้ง LINE แล้ว" : "บันทึกการบ้านแล้ว") + who;
+  if(unsent) msg += ` · ยังไม่ได้แจ้ง LINE ${unsent} คน (ยังไม่ได้ผูก LINE)`;
+  if(f)      msg += ` · ไม่สำเร็จ ${f} คน`;
+  return msg;
+}
+window.hwSaveToast = hwSaveToast;   // screens3's check-in drawer uses the same wording
+
 /* ---- homework template library (persisted on the school as JSON) ---- */
 const HW_TEMPLATE_SEED = [
   { title:"ทบทวนบทเรียนวันนี้", detail:"ฝึกซ้ำสิ่งที่เรียนในคาบให้คล่อง" },
@@ -159,7 +174,7 @@ function Homework(){
         )}
       </div>
 
-      {assign && <HomeworkAssign preset={preset} presetSids={preset?preset.sids:undefined} onClose={()=>{ setAssign(false); setPreset(null); }} onSaved={(notify,n)=>{ setAssign(false); setPreset(null); const who=n>1?` (${n} คน)`:""; showToast((notify?"มอบหมาย + แจ้ง LINE แล้ว":"บันทึกการบ้านแล้ว")+who); }}/>}
+      {assign && <HomeworkAssign preset={preset} presetSids={preset?preset.sids:undefined} onClose={()=>{ setAssign(false); setPreset(null); }} onSaved={(notify,n,info)=>{ setAssign(false); setPreset(null); showToast(hwSaveToast(notify,n,info)); }}/>}
       {manageTpl && <HomeworkTemplates onClose={()=>setManageTpl(false)}/>}
       {line && <LineNotify student={DATA.STUDENTS.find(s=>s._dbId===line._studentDbId)||DATA.findStudent(line.student)||{name:line.student,cats:[line.cat],dur:60,guardian:"-",phone:"-",remaining:0,_dbId:line._studentDbId||null}} homework={line}
         onClose={()=>setLine(null)} onSent={(r)=>{ if(r&&r.sent){ DATA.updateHomework(line.id,{notified:true}); bumpData(); } setLine(null); showToast(DATA.lineResultMsg(r,"ส่งการบ้านผ่าน LINE แล้ว ✓")); }}/>}
@@ -301,14 +316,26 @@ function HomeworkAssign({ onClose, onSaved, presetSids, preset }){
     setTplSaved(true); setTimeout(()=>setTplSaved(false), 1600);
   };
 
-  const canSave = !!title.trim() && sids.size>0;
-  const save = ()=>{
+  const [saving, setSaving] = useState(false);
+  const canSave = !!title.trim() && sids.size>0 && !saving;
+  // Wait for every assignment and report what actually happened. This used to fire the
+  // requests without awaiting and call onSaved immediately, so a batch that failed for all
+  // of them — a plan without homework returns 402 for every one — still showed
+  // "มอบหมาย + แจ้ง LINE แล้ว (8 คน)" while nothing was saved.
+  const save = async ()=>{
     if(!canSave) return;
+    setSaving(true);
     const picked = DATA.STUDENTS.filter(s=>sids.has(s.id));
-    picked.forEach(stu=>{
-      DATA.addHomework({ _studentDbId:stu._dbId, student:stu.name, cat:(stu.cats&&stu.cats[0])||'piano', teacher:stu.teacher||'-', title:title.trim(), detail:detail.trim()||"-", due, notified:notify });
-    });
-    bumpData(); onSaved(notify, picked.length);
+    const results = await Promise.allSettled(picked.map(stu=> Promise.resolve(
+      DATA.addHomework({ _studentDbId:stu._dbId, student:stu.name, cat:(stu.cats&&stu.cats[0])||'piano', teacher:stu.teacher||'-', title:title.trim(), detail:detail.trim()||"-", due, notified:notify })
+    )));
+    const ok = results.filter(r=>r.status==='fulfilled');
+    const failed = results.filter(r=>r.status==='rejected');
+    // saved fine, but LINE didn't go out (no token / parent not linked / plan / API error)
+    const unsent = notify ? ok.filter(r=> r.value && r.value.line && r.value.line.sent===false).length : 0;
+    bumpData();
+    setSaving(false);
+    onSaved(notify, ok.length, { failed:failed.length, unsent, error: failed[0] && failed[0].reason });
   };
 
   return (
@@ -404,7 +431,7 @@ function HomeworkAssign({ onClose, onSaved, presetSids, preset }){
         <div className="modal-foot">
           <button className="btn btn-ghost" style={{ flex:1 }} onClick={onClose}>ยกเลิก</button>
           <button className="btn btn-primary" style={{ flex:1.4 }} onClick={save} disabled={!canSave} title={!canSave?"เลือกนักเรียนและกรอกหัวข้อก่อน":""}>
-            <Icon n="check" size={17}/> บันทึกการบ้าน{sids.size>1?` (${sids.size})`:""}
+            {saving ? 'กำลังบันทึก…' : <><Icon n="check" size={17}/> บันทึกการบ้าน{sids.size>1?` (${sids.size})`:""}</>}
           </button>
         </div>
       </div>

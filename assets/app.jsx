@@ -414,6 +414,7 @@ function AuthRoot(){
       const [_ty,_tm,_td] = todayStr.split('-').map(Number);
       const _todayLocal = new Date(_ty, _tm-1, _td);   // the BKK day, as a local-midnight Date
       DATA.TODAY_KEY   = todayStr;
+      DATA.NOW_KEY     = todayStr;   // drives isOverdue — demo mode keeps its frozen date
       DATA.TODAY_LABEL = `${thaiDayName[_todayLocal.getDay()]} ${_td} ${thaiMon[_tm-1]} ${_ty+543}`;
       DATA.TODAY = (Array.isArray(todaySlots) ? todaySlots : []).map(mapApiSlot);
 
@@ -804,9 +805,13 @@ function AuthRoot(){
           const idx = DATA.HOMEWORK.findIndex(x=>x.id===tempId);
           if(idx>=0) DATA.HOMEWORK[idx] = mapApiHomework({...hw, student_name:payload.student});
           bumpData();
+          return hw;   // carries `line` = { sent, reason } when a notify was requested
         }catch(ex){
           DATA.HOMEWORK = DATA.HOMEWORK.filter(x=>x.id!==tempId);
           bumpData(); console.error('[addHomework]', ex);
+          // rethrow: the optimistic row is gone, so the caller must be able to say the
+          // assignment failed rather than showing a success toast over nothing
+          throw ex;
         }
       };
 
