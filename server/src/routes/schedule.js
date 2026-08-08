@@ -274,9 +274,16 @@ r.patch('/sessions/:id', canManage, canBook, wrap((req, res) => {
 
 // DELETE /api/schedule/sessions/:id
 r.delete('/sessions/:id', canManage, wrap((req, res) => {
-  const result = run('DELETE FROM bookable_sessions WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
-  if (!result.changes) throw bad('session not found', 404);
-  res.json({ ok: true });
+  const s = get('SELECT id FROM bookable_sessions WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
+  if (!s) throw bad('session not found', 404);
+  // The bookings cascade away with the session, but the make-up classes those bookings put
+  // on the timetable are plain schedule_exceptions rows with no foreign key — deleting the
+  // session used to leave them behind, showing a class nobody had booked any more.
+  const orphans = all(
+    'SELECT exception_id FROM bookings WHERE session_id = ? AND exception_id IS NOT NULL', s.id);
+  for (const o of orphans) run('DELETE FROM schedule_exceptions WHERE id = ? AND school_id = ?', o.exception_id, req.schoolId);
+  run('DELETE FROM bookable_sessions WHERE id = ? AND school_id = ?', s.id, req.schoolId);
+  res.json({ ok: true, removed_makeups: orphans.length });
 }));
 
 // GET /api/schedule/sessions/:id/bookings — who has booked this session
@@ -306,7 +313,29 @@ r.patch('/bookings/:id', canManage, wrap((req, res) => {
   const status = req.body && req.body.status;
   if (!['booked', 'cancelled', 'attended', 'no_show'].includes(status)) throw bad('invalid status');
   run('UPDATE bookings SET status = ? WHERE id = ? AND school_id = ?', status, bk.id, req.schoolId);
-  res.json({ ok: true });
+
+  // Keep the timetable in step with the booking. The parent-side cancel already removed the
+  // make-up class it had created; doing nothing here left that class on the schedule with no
+  // booking behind it. 'no_show' is left alone on purpose — the lesson was still scheduled.
+  let timetable = null;
+  if (status === 'cancelled' && bk.exception_id) {
+    run('DELETE FROM schedule_exceptions WHERE id = ? AND school_id = ?', bk.exception_id, req.schoolId);
+    run('UPDATE bookings SET exception_id = NULL WHERE id = ?', bk.id);
+    timetable = 'makeup_removed';
+  } else if (status === 'booked' && !bk.exception_id && bk.student_id) {
+    // re-activating a cancelled make-up puts its class back, so reinstating isn't a silent gap
+    const s = get('SELECT * FROM bookable_sessions WHERE id = ? AND school_id = ?', bk.session_id, req.schoolId);
+    if (s && s.kind === 'makeup') {
+      const ex = run(
+        `INSERT INTO schedule_exceptions (school_id, slot_id, date, type, student_id, teacher_id, category, start_min, end_min, note)
+         VALUES (?,?,?,?,?,?,?,?,?,?)`,
+        req.schoolId, null, s.date, 'makeup', bk.student_id, s.teacher_id || null, s.category || null,
+        s.start_min, s.end_min, 'จองชดเชยผ่านลิงก์');
+      run('UPDATE bookings SET exception_id = ? WHERE id = ?', Number(ex.lastInsertRowid), bk.id);
+      timetable = 'makeup_restored';
+    }
+  }
+  res.json({ ok: true, timetable });
 }));
 
 // ============================================================================

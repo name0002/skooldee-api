@@ -703,6 +703,17 @@ r.post('/book', wrap((req, res) => {
     line = String(b.line || '').trim().slice(0, 60) || null;
     if (!name) throw bad('กรุณากรอกชื่อ');
     if (!phone) throw bad('กรุณากรอกเบอร์โทร');
+    // A prospect has no account, so the phone number is the only identity we have. Without
+    // this one person could book the same session over and over and take every seat — and a
+    // trial booking files an enrollment request each time, so the admin's inbox filled with
+    // duplicates too. Compared on digits alone, since 099-000-0000 and 0990000000 are one person.
+    const digits = (p) => String(p || '').replace(/\D/g, '');
+    const mine = digits(phone);
+    const dup = all(
+      `SELECT booker_phone FROM bookings
+        WHERE session_id = ? AND student_id IS NULL AND status IN ('booked','attended')`, s.id)
+      .some((x) => digits(x.booker_phone) === mine);
+    if (dup) throw bad('เบอร์นี้จองคลาสนี้ไว้แล้วค่ะ');
   } else {
     // no double-booking the same session
     const dup = get(
@@ -846,8 +857,13 @@ r.post('/book/cancel', wrap((req, res) => {
   }
 
   run("UPDATE bookings SET status = 'cancelled' WHERE id = ?", bk.id);
-  // a makeup booking also removes itself from the live schedule
-  if (bk.exception_id) run('DELETE FROM schedule_exceptions WHERE id = ? AND school_id = ?', bk.exception_id, bk.school_id);
+  // a makeup booking also removes itself from the live schedule (clearing the column too, so
+  // the row never points at an exception that is gone — the admin route reads it to decide
+  // whether reinstating the booking needs to recreate the class)
+  if (bk.exception_id) {
+    run('DELETE FROM schedule_exceptions WHERE id = ? AND school_id = ?', bk.exception_id, bk.school_id);
+    run('UPDATE bookings SET exception_id = NULL WHERE id = ?', bk.id);
+  }
 
   // let the assigned teacher know their class just lost a booking — mirrors the
   // "new booking" notice sent in POST /book, so a cancellation isn't a silent gap
