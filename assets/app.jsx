@@ -815,14 +815,26 @@ function AuthRoot(){
         }
       };
 
-      DATA.updateHomework = function(id, patch){
+      // Optimistic, but it waits for the server and rolls back if the write is rejected —
+      // fire-and-forget left the screen showing "ส่งแล้ว" while the database still said
+      // pending, and the next reload silently undid what the teacher thought they'd saved.
+      DATA.updateHomework = async function(id, patch){
         const hw = DATA.HOMEWORK.find(x=>x.id===id); if(!hw) return;
+        const before = {};
+        Object.keys(patch).forEach(k=>{ before[k] = hw[k]; });
         Object.assign(hw, patch);
-        if(hw._dbId){
-          const ap = {};
-          if('status' in patch) ap.status = patch.status;
-          if('notified' in patch) ap.notified = patch.notified ? 1 : 0;
-          if(Object.keys(ap).length) window.API.patchHomework(hw._dbId, ap).catch(console.warn);
+        if(!hw._dbId) return;
+        const ap = {};
+        if('status' in patch) ap.status = patch.status;
+        if('notified' in patch) ap.notified = patch.notified ? 1 : 0;
+        if(!Object.keys(ap).length) return;
+        try{
+          await window.API.patchHomework(hw._dbId, ap);
+        }catch(ex){
+          Object.assign(hw, before);   // put the row back the way the server still has it
+          bumpData();
+          console.error('[updateHomework]', ex);
+          throw ex;
         }
       };
 

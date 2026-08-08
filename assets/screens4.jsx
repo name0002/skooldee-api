@@ -102,10 +102,16 @@ function Homework(){
     return true;   // all
   });
 
-  const toggleDone = (h)=>{
-    DATA.updateHomework(h.id, { status: h.status==="done" ? "pending" : "done" });
-    bumpData();
-    showToast(h.status==="done" ? "ทำเครื่องหมายว่ายังไม่ส่ง" : "บันทึกว่าส่งแล้ว ✓");
+  const toggleDone = async (h)=>{
+    const wasDone = h.status==="done";
+    try{
+      await DATA.updateHomework(h.id, { status: wasDone ? "pending" : "done" });
+      bumpData();
+      showToast(wasDone ? "ทำเครื่องหมายว่ายังไม่ส่ง" : "บันทึกว่าส่งแล้ว ✓");
+    }catch(ex){
+      bumpData();   // updateHomework already rolled the row back
+      showToast("บันทึกไม่สำเร็จ ❌ " + ((ex && ex.message) || "ลองใหม่อีกครั้ง"));
+    }
   };
   const repeatGroup = (g)=>{
     setPreset({ title:g.title, detail:(g.detail&&g.detail!=="-")?g.detail:"", sids:hwBatchSids(g), due:DATA.bkkDate(7) });
@@ -177,7 +183,7 @@ function Homework(){
       {assign && <HomeworkAssign preset={preset} presetSids={preset?preset.sids:undefined} onClose={()=>{ setAssign(false); setPreset(null); }} onSaved={(notify,n,info)=>{ setAssign(false); setPreset(null); showToast(hwSaveToast(notify,n,info)); }}/>}
       {manageTpl && <HomeworkTemplates onClose={()=>setManageTpl(false)}/>}
       {line && <LineNotify student={DATA.STUDENTS.find(s=>s._dbId===line._studentDbId)||DATA.findStudent(line.student)||{name:line.student,cats:[line.cat],dur:60,guardian:"-",phone:"-",remaining:0,_dbId:line._studentDbId||null}} homework={line}
-        onClose={()=>setLine(null)} onSent={(r)=>{ if(r&&r.sent){ DATA.updateHomework(line.id,{notified:true}); bumpData(); } setLine(null); showToast(DATA.lineResultMsg(r,"ส่งการบ้านผ่าน LINE แล้ว ✓")); }}/>}
+        onClose={()=>setLine(null)} onSent={(r)=>{ if(r&&r.sent){ Promise.resolve(DATA.updateHomework(line.id,{notified:true})).catch(()=>{}).then(bumpData); } setLine(null); showToast(DATA.lineResultMsg(r,"ส่งการบ้านผ่าน LINE แล้ว ✓")); }}/>}
       {toast}
     </div>
   );
