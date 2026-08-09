@@ -7,14 +7,37 @@ const r = Router();
 
 const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, req.teacherId).includes(Number(id));
 
-// clamp a single criterion score to 1..5 (0 = not rated → dropped)
-function cleanScores(raw) {
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// same ceiling PATCH /api/schools applies to the rubric itself, so a real submission can
+// never exceed it — anything larger is a malformed client, not a teacher's grading
+const MAX_CRITERIA = 12;
+
+// The criteria this subject is actually graded on, from the school's rubric
+// ({ "<catKey>": [names] }). Returns null when the school hasn't defined one for this
+// subject, in which case we accept the submitted names (still capped and length-limited)
+// rather than blocking a school that never configured a rubric.
+function rubricFor(schoolId, category) {
+  const s = get('SELECT assessment_criteria_json FROM schools WHERE id = ?', schoolId);
+  let rubric = null;
+  try { rubric = s && s.assessment_criteria_json ? JSON.parse(s.assessment_criteria_json) : null; } catch { rubric = null; }
+  if (!rubric || typeof rubric !== 'object' || Array.isArray(rubric)) return null;
+  const list = category ? rubric[category] : null;
+  return Array.isArray(list) && list.length ? list : null;
+}
+
+// Clamp each criterion score to 1..5 (0 = not rated → dropped). When the school has a
+// rubric for this subject, scores are kept only for criteria that are in it — the same rule
+// staff evaluations already apply against their template. Without it any name at all could
+// be stored, and nothing bounded how many.
+function cleanScores(raw, allowed) {
   const out = {};
   if (raw && typeof raw === 'object') {
     for (const [k, v] of Object.entries(raw)) {
       const name = String(k).trim().slice(0, 60);
       const n = Math.round(Number(v));
-      if (name && n >= 1 && n <= 5) out[name] = n;
+      if (!name || !(n >= 1 && n <= 5)) continue;
+      if (allowed && !allowed.includes(name)) continue;
+      out[name] = n;
     }
   }
   return out;
@@ -48,12 +71,19 @@ r.post('/', requireRole('owner', 'admin', 'teacher'), wrap((req, res) => {
   if (b.teacher_id && !get('SELECT id FROM teachers WHERE id = ? AND school_id = ?', b.teacher_id, req.schoolId)) {
     throw bad('teacher not found', 404);
   }
-  const scores = cleanScores(b.scores);
-  if (!Object.keys(scores).length) throw bad('ต้องให้คะแนนอย่างน้อย 1 เกณฑ์');
+  // the history is ordered by this column and compared as text, so a non-date sorts
+  // wherever its bytes fall — "พรุ่งนี้" outranked every real date and showed up as the
+  // student's most recent assessment
+  const date = String(b.date).slice(0, 10);
+  if (!ISO_DATE.test(date)) throw bad('รูปแบบวันที่ไม่ถูกต้อง (YYYY-MM-DD)');
+  const category = b.category || null;
+  const scores = cleanScores(b.scores, rubricFor(req.schoolId, category));
+  if (!Object.keys(scores).length) throw bad('ต้องให้คะแนนอย่างน้อย 1 เกณฑ์ (ตามเกณฑ์ประเมินของโรงเรียน)');
+  if (Object.keys(scores).length > MAX_CRITERIA) throw bad(`ให้คะแนนได้สูงสุด ${MAX_CRITERIA} เกณฑ์`);
   const result = run(
     `INSERT INTO assessments (school_id, student_id, category, date, scores_json, note, teacher_id)
      VALUES (?,?,?,?,?,?,?)`,
-    req.schoolId, stu.id, b.category || null, String(b.date).slice(0, 10),
+    req.schoolId, stu.id, category, date,
     JSON.stringify(scores), (b.note && String(b.note).trim().slice(0, 300)) || null, b.teacher_id || null);
   const a = get('SELECT * FROM assessments WHERE id = ?', Number(result.lastInsertRowid));
   res.status(201).json({

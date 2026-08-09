@@ -8,6 +8,8 @@ const r = Router();
 // evaluating staff (+ seeing their scores) is an owner/admin concern → teachers:manage
 const canManage = requirePage('teachers', 'manage');
 
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
 function cleanCriteria(raw) {
   const arr = Array.isArray(raw) ? raw : [];
   const out = [];
@@ -86,13 +88,16 @@ r.post('/templates/:id/submit', canManage, wrap((req, res) => {
   const b = required(req.body, ['teacher_id', 'date']);
   const teacher = get('SELECT id FROM teachers WHERE id = ? AND school_id = ?', b.teacher_id, req.schoolId);
   if (!teacher) throw bad('teacher not found', 404);
+  // history is ordered on this column and compared as text — a non-date sorts by its bytes
+  const date = String(b.date).slice(0, 10);
+  if (!ISO_DATE.test(date)) throw bad('รูปแบบวันที่ไม่ถูกต้อง (YYYY-MM-DD)');
   const criteria = JSON.parse(tpl.criteria_json || '[]');
   const scores = cleanScores(b.scores, criteria);
   if (!Object.keys(scores).length) throw bad('ต้องให้คะแนนอย่างน้อย 1 เกณฑ์');
   const result = run(
     `INSERT INTO evaluations (school_id, template_id, teacher_id, evaluator_id, date, scores_json, comments)
      VALUES (?,?,?,?,?,?,?)`,
-    req.schoolId, tpl.id, teacher.id, req.user.uid, String(b.date).slice(0, 10),
+    req.schoolId, tpl.id, teacher.id, req.user.uid, date,
     JSON.stringify(scores), (b.comments && String(b.comments).trim().slice(0, 500)) || null);
   const ev = get('SELECT * FROM evaluations WHERE id = ?', Number(result.lastInsertRowid));
   res.status(201).json({
