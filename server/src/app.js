@@ -35,11 +35,18 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 
 export function createApp() {
   const app = express();
-  // Behind Railway's proxy. Trust exactly ONE hop so req.ip reflects the real client
-  // (from X-Forwarded-For) for the chat rate limiter — without this, every visitor
-  // collapses to the proxy's IP and shares one bucket. Use 1, not `true`: trusting all
-  // hops would let a client spoof X-Forwarded-For to evade the limit.
-  app.set('trust proxy', 1);
+  // Behind Railway's proxy, which forwards X-Forwarded-For: "<client>, <railway edge>".
+  // Trust exactly TWO hops so req.ip is the client (the leftmost entry).
+  //
+  // This was 1, which resolves to the RIGHTMOST entry — Railway's own edge — and that
+  // address rotates between requests (observed flipping between two /16 neighbours on
+  // consecutive calls). Every request therefore landed in its own rate-limit bucket and no
+  // limiter ever fired in production, including the chat one this setting was added for.
+  //
+  // A count, not `true`: with `true` Express takes the leftmost entry outright, so a caller
+  // could prepend their own X-Forwarded-For and pick any key they liked. Trusting exactly the
+  // real hop count makes a spoofed prefix land to the left of the client and be ignored.
+  app.set('trust proxy', 2);
   app.use(cors({ origin: allowedOrigins, credentials: true }));
   // capture raw body so the LINE webhook can verify its HMAC signature.
   // limit raised from the 100kb default: several endpoints carry base64 images in
