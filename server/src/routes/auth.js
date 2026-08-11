@@ -5,11 +5,12 @@ import { wrap, required, bad } from '../util.js';
 import crypto from 'node:crypto';
 import { sendEmail, tplWelcome, tplPasswordReset, emailEnabled } from '../email.js';
 import { notifyPlatformOwner } from '../line-push.js';
+import { authLimit } from '../rateLimit.js';
 
 const r = Router();
 
 // POST /api/auth/register — create a new school + its owner account (sign-up flow)
-r.post('/register', wrap((req, res) => {
+r.post('/register', authLimit, wrap((req, res) => {
   const { school, name, email, password, category } = required(req.body, ['school', 'name', 'email', 'password']);
   if (String(password).length < 6) throw bad('password must be at least 6 characters');
   if (get('SELECT id FROM users WHERE email = ?', email)) throw bad('email already registered', 409);
@@ -38,7 +39,7 @@ r.post('/register', wrap((req, res) => {
 }));
 
 // POST /api/auth/login
-r.post('/login', wrap((req, res) => {
+r.post('/login', authLimit, wrap((req, res) => {
   const { email, password } = required(req.body, ['email', 'password']);
   const user = get('SELECT * FROM users WHERE email = ?', email);
   if (!user || !verifyPassword(password, user.password_hash)) throw bad('invalid credentials', 401);
@@ -59,7 +60,7 @@ r.patch('/password', requireAuth, wrap((req, res) => {
 }));
 
 // POST /api/auth/forgot-password — request a reset token (no email yet; returns token for manual delivery)
-r.post('/forgot-password', wrap((req, res) => {
+r.post('/forgot-password', authLimit, wrap((req, res) => {
   const { email } = required(req.body, ['email']);
   const user = get('SELECT id FROM users WHERE email = ?', email);
   // Always respond 200 to avoid email enumeration
@@ -79,7 +80,7 @@ r.post('/forgot-password', wrap((req, res) => {
 }));
 
 // POST /api/auth/reset-password — consume reset token + set new password
-r.post('/reset-password', wrap((req, res) => {
+r.post('/reset-password', authLimit, wrap((req, res) => {
   const { token, new_password } = required(req.body, ['token', 'new_password']);
   if (String(new_password).length < 6) throw bad('password must be at least 6 characters');
   const user = get('SELECT * FROM users WHERE reset_token = ?', token);

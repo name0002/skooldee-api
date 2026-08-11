@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { requireAuth, requireRole } from './auth.js';
+import { publicBrowseLimit } from './rateLimit.js';
 
 import authRoutes from './routes/auth.js';
 import students from './routes/students.js';
@@ -54,8 +55,11 @@ export function createApp() {
   app.use('/api/leads', leads);
   // LINE webhook is public — LINE calls it; the school is identified by the URL param
   app.use('/api/line', line);
-  // parent portal is public, read-only, scoped by a per-student random token
-  app.use('/api/public', publicRoutes);
+  // parent portal + self-service booking are public, scoped by a per-student random token
+  // or the school slug. Nothing here requires a login, so a blanket per-IP ceiling is the
+  // only thing standing between the booking page and a script; the individual write and
+  // lookup routes carry a tighter one of their own (see publicActionLimit).
+  app.use('/api/public', publicBrowseLimit, publicRoutes);
   // Stripe: webhook is public; create-checkout and portal use requireAuth inline
   app.use('/api/stripe', stripeRoutes);
   // chat: /public is open (landing FAQ); /help applies requireAuth itself (app help)

@@ -5,6 +5,7 @@ import { wrap, bad, hhmm, minutesUntilBkk, todayBkk } from '../util.js';
 import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
 import { planAllows } from '../plans.js';
+import { publicActionLimit } from '../rateLimit.js';
 
 const r = Router();
 
@@ -286,7 +287,7 @@ r.post('/link', async (req, res) => {
  * Authenticated only by parent_token (scoped to that student's invoices).
  * Sets invoice status → 'pending_verification' so the admin sees a notification.
  */
-r.post('/invoice-slip', wrap(async (req, res) => {
+r.post('/invoice-slip', publicActionLimit, wrap(async (req, res) => {
   const token = String((req.body && req.body.token) || '');
   const invoiceId = parseInt(req.body && req.body.invoice_id) || 0;
   const image = (req.body && req.body.image) ? String(req.body.image) : null;
@@ -376,7 +377,7 @@ r.get('/school/:slug', wrap((req, res) => {
  * POST /api/public/enroll — submit a public enrollment request (NO AUTH).
  * Validates slug, saves to enrollment_requests as 'pending'.
  */
-r.post('/enroll', wrap((req, res) => {
+r.post('/enroll', publicActionLimit, wrap((req, res) => {
   const { slug, student_name, parent_name, phone, line_id, category, note } = req.body || {};
   if (!slug) throw bad('missing slug');
   const school = get('SELECT id, name, category, categories_json FROM schools WHERE LOWER(slug) = ?', String(slug).toLowerCase().trim());
@@ -610,7 +611,7 @@ r.get('/book', wrap((req, res) => {
 // POST /api/public/book/makeup-request — an existing student's parent proposes a make-up
 // day/time/subject (NO AUTH; scoped by parent_token). Stored as 'pending' for admin review.
 // Body: { token, date, start_min, end_min, category?, reason? }
-r.post('/book/makeup-request', wrap((req, res) => {
+r.post('/book/makeup-request', publicActionLimit, wrap((req, res) => {
   const b = req.body || {};
   const token = String(b.token || '');
   if (token.length < 8) throw bad('not found', 404);
@@ -663,7 +664,7 @@ r.post('/book/makeup-request', wrap((req, res) => {
 
 // POST /api/public/book/makeup-request/cancel — a parent withdraws their own PENDING request.
 // Body: { token, request_id }
-r.post('/book/makeup-request/cancel', wrap((req, res) => {
+r.post('/book/makeup-request/cancel', publicActionLimit, wrap((req, res) => {
   const b = req.body || {};
   const token = String(b.token || '');
   const id = parseInt(b.request_id) || 0;
@@ -680,7 +681,7 @@ r.post('/book/makeup-request/cancel', wrap((req, res) => {
 
 // POST /api/public/book — book a seat.
 // Body: { session_id, token?, slug?, name?, phone?, line?, note? }
-r.post('/book', wrap((req, res) => {
+r.post('/book', publicActionLimit, wrap((req, res) => {
   const b = req.body || {};
   const sessionId = parseInt(b.session_id) || 0;
   if (!sessionId) throw bad('session_id required');
@@ -785,7 +786,7 @@ r.post('/book', wrap((req, res) => {
 // GET /api/public/book/mine?token=  OR  ?slug=&phone=  → list of MY OWN bookings.
 // Existing students are scoped by their token; prospects (no account) are scoped by
 // the phone number they booked with, same trust level already used by /book/cancel.
-r.get('/book/mine', wrap((req, res) => {
+r.get('/book/mine', publicActionLimit, wrap((req, res) => {
   const token = String(req.query.token || '');
   const slug = String(req.query.slug || '');
   const phone = String(req.query.phone || '').trim();
@@ -821,7 +822,7 @@ r.get('/book/mine', wrap((req, res) => {
 }));
 
 // POST /api/public/book/cancel — cancel a booking (token-scoped, or by booking id + phone)
-r.post('/book/cancel', wrap((req, res) => {
+r.post('/book/cancel', publicActionLimit, wrap((req, res) => {
   const b = req.body || {};
   const bookingId = parseInt(b.booking_id) || 0;
   if (!bookingId) throw bad('booking_id required');
