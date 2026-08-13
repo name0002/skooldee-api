@@ -70,6 +70,9 @@ function mkStudent(id, name, cats, over){
     points: (h%880)+40 };
   return Object.assign(base, over||{});
 }
+// Thresholds MUST stay in step with tierOf() in server/src/db.js, which reports the same
+// tier over the API. Two runtimes, so the numbers are duplicated rather than shared — if
+// you change one, change the other.
 const TIERS = [
   { key:"bronze", label:"บรอนซ์", min:0,   color:"oklch(0.6 0.08 50)",  icon:"🥉" },
   { key:"silver", label:"ซิลเวอร์", min:400, color:"oklch(0.65 0.02 250)", icon:"🥈" },

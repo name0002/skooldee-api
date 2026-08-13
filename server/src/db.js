@@ -593,9 +593,18 @@ export function initSchema() {
   } catch {}
 }
 
-// Derive loyalty tier from points (matches prototype concept: bronze/silver/gold)
+// Derive loyalty tier from points (bronze/silver/gold).
+//
+// These thresholds MUST match TIERS in assets/data-demo.jsx, which is what every screen
+// actually renders — the app recomputes the tier locally and drops the `tier` this returns.
+// They had drifted apart (here: 500/1500, there: 400/800), so the API called a student with
+// 850 points silver while the app showed them gold. Aligned to the app's numbers, since
+// those are what parents and staff have been seeing; moving the app to match here would
+// have silently demoted students instead.
+const TIER_SILVER_MIN = 400;
+const TIER_GOLD_MIN = 800;
 export function tierOf(points) {
-  if (points >= 1500) return 'gold';
-  if (points >= 500) return 'silver';
+  if (points >= TIER_GOLD_MIN) return 'gold';
+  if (points >= TIER_SILVER_MIN) return 'silver';
   return 'bronze';
 }

@@ -34,7 +34,10 @@ r.patch('/:id', requireReferrals, wrap((req, res) => {
   const status = req.body.status;
   if (!['invited', 'trial', 'subscribed'].includes(status)) throw bad('invalid status');
 
-  if (status === 'subscribed' && ref.status !== 'subscribed') {
+  // Award once per referral, ever. Guarding on the CURRENT status let the reward be farmed:
+  // subscribed → invited → subscribed paid out again each round trip. referrer_reward is a
+  // record of having paid (0 until then), so it survives the status moving backwards.
+  if (status === 'subscribed' && !(ref.referrer_reward > 0)) {
     run('UPDATE referrals SET status = ?, referrer_reward = ?, friend_reward = ? WHERE id = ?',
       status, REFERRER_REWARD, FRIEND_REWARD, ref.id);
     run('UPDATE students SET points = points + ? WHERE id = ? AND school_id = ?', REFERRER_REWARD, ref.referrer_student_id, req.schoolId);
