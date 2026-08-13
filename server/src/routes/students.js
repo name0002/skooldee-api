@@ -57,6 +57,19 @@ const canManage = requirePage('students', 'manage');
 // for a teacher scoped to 'own', verify a student is one of theirs (else 404 — don't leak existence)
 const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, req.teacherId).includes(Number(id));
 
+// Every status a student may hold: the four pipeline stages the board renders, plus the two
+// post-enrolment states. This has to be enforced, because status is the switch behind far
+// more than the board — the active-student count and plan cap, auto-billing, the confirm-class
+// reminder and the course-expiry reminder all select on status = 'active'. A student written
+// into an unrecognised status keeps existing while dropping out of every one of those at once.
+const STUDENT_STATUSES = ['lead', 'trial_scheduled', 'trial_done', 'active', 'trial', 'paused'];
+function assertStatus(value) {
+  if (value === undefined) return;
+  if (!STUDENT_STATUSES.includes(value)) {
+    throw bad(`สถานะนักเรียนไม่ถูกต้อง (รับเฉพาะ ${STUDENT_STATUSES.join(' | ')})`);
+  }
+}
+
 const codeFor = (name) =>
   'MARI-' + String(name || 'XX').replace(/\s/g, '').slice(0, 2).toUpperCase() + Math.floor(100 + Math.random() * 900);
 
@@ -105,6 +118,8 @@ function insertStudent(sid, b) {
   // when multiple packages given, the per-student totals are the aggregate sum
   const sessTotal = enr ? enr.total : (b.sessions_total || b.sessions_remaining || 0);
   const sessRemain = enr ? enr.remaining : (b.sessions_remaining || 0);
+  assertStatus(b.status);
+  const status = b.status || 'active';
   let packageId = (enr && enr.firstPkg) || b.package_id || null;
   // package_id must belong to this school — else it's a cross-tenant reference (leaks another school's package via the join in GET /)
   if (packageId && !get('SELECT id FROM packages WHERE id = ? AND school_id = ?', packageId, sid)) packageId = null;
@@ -115,7 +130,7 @@ function insertStudent(sid, b) {
     sid, b.name, b.nickname || null, b.age || null, b.birthday || null, b.parent_name || null, b.parent_phone || null,
     b.line_id || null, primaryCat, categoriesJson, b.teacher_id || null, packageId,
     sessRemain, sessTotal, b.balance_due || 0,
-    b.status || 'active', codeFor(b.nickname || b.name), crypto.randomBytes(8).toString('hex'),
+    status, codeFor(b.nickname || b.name), crypto.randomBytes(8).toString('hex'),
     b.goal || null, b.email || null, enr ? enr.json : null, b.recipient_type || null, b.honorific || null,
     enr ? enr.expires : null
   );
@@ -214,6 +229,7 @@ r.patch('/:id', canManage, wrap((req, res) => {
   if (!s) throw bad('student not found', 404);
   const fields = ['name', 'nickname', 'age', 'birthday', 'parent_name', 'parent_phone', 'line_id', 'category',
     'teacher_id', 'package_id', 'sessions_remaining', 'sessions_total', 'balance_due', 'status', 'goal', 'email', 'recipient_type', 'honorific'];
+  if ('status' in req.body) assertStatus(req.body.status);
   // reactivating a paused/inactive student into 'active' consumes a plan seat — enforce the same cap as POST /
   if ('status' in req.body && req.body.status === 'active' && s.status !== 'active') assertStudentCap(req.schoolId, 1);
   if ('package_id' in req.body && req.body.package_id && !get('SELECT id FROM packages WHERE id = ? AND school_id = ?', req.body.package_id, req.schoolId)) {

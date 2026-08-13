@@ -63,9 +63,14 @@ r.post('/:id/accept', requireRole('owner', 'admin'), wrap((req, res) => {
 
 // POST /api/enrollments/:id/reject
 r.post('/:id/reject', requireRole('owner', 'admin'), wrap((req, res) => {
-  const enr = get('SELECT id, student_id FROM enrollment_requests WHERE id = ? AND school_id = ?',
+  const enr = get('SELECT id, student_id, status FROM enrollment_requests WHERE id = ? AND school_id = ?',
     req.params.id, req.schoolId);
   if (!enr) throw bad('not found', 404);
+  // Accept guards on 'pending'; reject did not, so an already-accepted request could be
+  // flipped to 'rejected' while the student it created stayed active — the two records then
+  // disagreed about whether the applicant had been taken on.
+  if (enr.status === 'accepted') throw bad('ใบสมัครนี้รับเข้าเรียนแล้ว หากต้องการยกเลิก ให้จัดการที่ข้อมูลนักเรียนแทน');
+  if (enr.status === 'rejected') return res.json({ ok: true }); // already rejected — no-op
   run("UPDATE enrollment_requests SET status = 'rejected' WHERE id = ?", enr.id);
   // clean up the auto-created pipeline card — ONLY an untouched system-created lead
   // (never a manually-added student, never one with sessions/money attached)
