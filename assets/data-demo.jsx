@@ -370,11 +370,12 @@ const isOverdue = (hw)=> hw.status==="pending" && !!hw.due
   && hw.due < (((window.DATA||{}).NOW_KEY) || NOW_KEY);
 
 const REF_REWARD = 200;
-const REF_FRIEND_BONUS = 100;
-function refCode(name){
-  const h = hashStr(name);
-  return "MELO-" + String.fromCharCode(65+(h%26)) + String.fromCharCode(65+((h>>5)%26)) + (100+(h%900));
-}
+// REF_FRIEND_BONUS and refCode() lived here. The bonus was never granted to anyone — a
+// "friend" is only a name on a referral row, never linked to a student account — and the
+// code was generated in the browser with no server-side counterpart, so nothing could
+// resolve it and no form accepted it. Both are gone rather than left for someone to
+// display again. Reinstating either means real plumbing: a code captured at sign-up and
+// the new student linked back to the referral.
 const REF_STATUS = {
   joined:  { label:"สมัคร+จ่ายแล้ว", color:"var(--ok)",     soft:"var(--ok-soft)",   paid:true },
   trial:   { label:"ทดลองเรียน",     color:"var(--warn)",   soft:"var(--warn-soft)", paid:false },
@@ -476,5 +477,5 @@ window.DATA = { SCHOOL, CATS, TEACHERS, TEACHER_BY_CAT, COURSES, STUDENTS, STATU
   TIERS, tierOf, givePoints, ASSESS_CRITERIA:{}, SHOW_ASSESS_PARENTS:false, SHOW_COURSE_NO_PARENTS:false, PAYMENT_QR_IMAGE:null, SCHOOL_LOGO:null, ENROLLMENTS:[],
   listAssessments, addAssessment, deleteAssessment, NOW_KEY, HW_STATUS, HOMEWORK, addHomework, updateHomework, isOverdue, setNearLimit,
   evalTemplates, addEvalTemplate, patchEvalTemplate, deleteEvalTemplate, listEvaluations, submitEvaluation, deleteEvaluation,
-  REF_REWARD, REF_FRIEND_BONUS, refCode, REF_STATUS, REFERRALS, addReferral, setReferralStatus, refStats,
+  REF_REWARD, REF_STATUS, REFERRALS, addReferral, setReferralStatus, refStats,
   NAME_DISPLAY, setNameDisplay, dispName, PIPELINE_STAGES, EXCEPTIONS:[], EVENTS:[] };

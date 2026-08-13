@@ -339,9 +339,10 @@ function LineNotify({ student, homework, referral, onClose, onSent }){
   const slug = DATA._schoolRaw&&DATA._schoolRaw.slug ? DATA._schoolRaw.slug : 'school';
   const pkgTxt = student.dur===60 ? "1 ชม." : "30 นาที";
   const nm = student.name.replace(/^(น้อง|พี่|น้า|แม่)/,"");
-  const code = referral ? DATA.refCode(student.name) : "";
+  // No ?ref= on the referral link: nothing reads it. The code it used to carry was generated
+  // here in the browser and had no counterpart server-side, so it identified nobody.
   const link = referral
-    ? `https://skooldee.com/${slug}?ref=${code}`
+    ? `https://skooldee.com/${slug}`
     : homework
     ? `https://skooldee.com/${slug}/homework`
     : `https://skooldee.com/${slug}/renew`;
@@ -375,11 +376,10 @@ ${w.care}`;
 `สวัสดีค่ะ 🎁 ${schoolName}
 ชวนเพื่อนของ${nm} มาเรียนด้วยกันนะคะ 🎶
 
-แจ้งโค้ดแนะนำ [${code}] ตอนสมัคร
-✨ เพื่อนใหม่รับทันที ${DATA.REF_FRIEND_BONUS} แต้ม
+แจ้งกับทางโรงเรียนว่ามาจากการแนะนำของ${nm} ได้เลยค่ะ
 ✨ ${nm} รับ ${DATA.REF_REWARD} แต้มเมื่อเพื่อนสมัครเรียน
 
-กดลิงก์ด้านล่างได้เลยค่ะ 👇
+ดูรายละเอียดคอร์สได้ที่นี่ค่ะ 👇
 👉 ${link}` :
    homework ? buildHomework() :
 `สวัสดีค่ะ 🎶 ${schoolName}

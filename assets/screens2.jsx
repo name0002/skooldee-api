@@ -1072,7 +1072,9 @@ function StudentDrawer({ s, onClose }){
                 </span>
               </div>
             )}
-            <div className="kv"><span className="k">โค้ดแนะนำเพื่อน</span><span className="v" style={{ fontFamily:"var(--ff-display)", letterSpacing:"0.03em", color:"var(--primary-ink)" }}>{DATA.refCode(s.name)}</span></div>
+            {/* the "โค้ดแนะนำเพื่อน" row used to show a code generated here in the browser.
+                Nothing could look it up and no form accepted it, so it only invited staff to
+                hand out a code that did nothing. The referral tally below is real. */}
             <div className="kv"><span className="k">แนะนำเพื่อนสำเร็จ</span><span className="v">{DATA.refStats(s.name).joined} คน · +{DATA.refStats(s.name).earned} แต้ม</span></div>
             <div className="kv"><span className="k">วันที่สมัคร</span><span className="v">{s.joined}</span></div>
           </div>

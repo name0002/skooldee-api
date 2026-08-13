@@ -549,7 +549,7 @@ function Referrals(){
       <div className="section-head">
         <div>
           <div style={{ fontFamily:"var(--ff-display)", fontWeight:700, fontSize:19 }}>แนะนำเพื่อน</div>
-          <div style={{ fontSize:13, color:"var(--text-3)" }}>ผู้แนะนำรับ {DATA.REF_REWARD} แต้ม · เพื่อนใหม่รับ {DATA.REF_FRIEND_BONUS} แต้มเมื่อสมัคร</div>
+          <div style={{ fontSize:13, color:"var(--text-3)" }}>ผู้แนะนำรับ {DATA.REF_REWARD} แต้มเมื่อเพื่อนสมัครเรียน</div>
         </div>
         <button className="btn btn-primary" onClick={()=>setInvite(true)}><Icon n="plus" size={18}/> เพิ่มการแนะนำ</button>
       </div>
@@ -624,8 +624,10 @@ function Referrals(){
           <div className="card card-pad">
             <SectionHead title="วิธีการทำงาน"/>
             <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
-              {[["1","แชร์โค้ดแนะนำ","นักเรียนส่งโค้ดส่วนตัวให้เพื่อนผ่าน LINE"],
-                ["2","เพื่อนสมัครเรียน","กรอกโค้ด รับ "+DATA.REF_FRIEND_BONUS+" แต้มทันที"],
+              {/* the steps describe what the system actually does: the admin records the
+                  referral and advances it by hand — there is no code to enter anywhere */}
+              {[["1","ชวนเพื่อน","นักเรียนส่งคำชวนให้เพื่อนผ่าน LINE"],
+                ["2","บันทึกการแนะนำ","ทางโรงเรียนเพิ่มรายการแนะนำในระบบ"],
                 ["3","ผู้แนะนำรับรางวัล","ได้ "+DATA.REF_REWARD+" แต้มเมื่อเพื่อนชำระคอร์ส"]].map(([n,t,d])=>(
                 <div key={n} style={{ display:"flex", gap:12 }}>
                   <div style={{ width:28, height:28, flex:"0 0 28px", borderRadius:"50%", background:"var(--primary-soft)", color:"var(--primary-ink)", display:"grid", placeItems:"center", fontWeight:700, fontSize:13 }}>{n}</div>
@@ -652,7 +654,6 @@ function ReferralInvite({ onClose, onSaved }){
   const [cat, setCat] = useState("piano");
   useEffect(()=>{ const h=(e)=>e.key==="Escape"&&onClose(); window.addEventListener("keydown",h); return ()=>window.removeEventListener("keydown",h); },[]);
   const referrer = DATA.STUDENTS.find(s=>s.id===rid);
-  const code = referrer ? DATA.refCode(referrer.name) : "";
   const save = ()=>{ if(!friend.trim()||!referrer) return; DATA.addReferral({ _referrerDbId:referrer._dbId, referrer:referrer.name, friend:friend.trim(), phone:phone.trim()||null, cat }); bumpData(); onSaved(); };
   return (
     <>
@@ -674,7 +675,7 @@ function ReferralInvite({ onClose, onSaved }){
           </div>
           <div style={{ display:"flex", alignItems:"center", gap:10, padding:"11px 13px", background:"var(--primary-soft)", borderRadius:11, marginBottom:16 }}>
             <Icon n="star" size={17}/>
-            <span style={{ fontSize:13, color:"var(--primary-ink)" }}>โค้ดแนะนำของ {referrer.name}: <b style={{ fontFamily:"var(--ff-display)", letterSpacing:"0.03em" }}>{code}</b></span>
+            <span style={{ fontSize:13, color:"var(--primary-ink)" }}>{referrer.name} จะได้รับ <b>{DATA.REF_REWARD} แต้ม</b> เมื่อเพื่อนสมัครและชำระคอร์ส</span>
           </div>
           <div style={{display:'flex',gap:12}}>
             <div className="field" style={{flex:2}}><label>ชื่อเพื่อนใหม่ / ผู้ปกครอง</label><input value={friend} onChange={e=>setFriend(e.target.value)} placeholder="เช่น น้องพีช"/></div>
