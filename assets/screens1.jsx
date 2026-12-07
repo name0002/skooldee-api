@@ -93,13 +93,19 @@ function Dashboard({ go }){
   // first-run setup checklist — guides new owners through initial setup, in order
   const setupSteps = [
     { key:'teachers', done: DATA.TEACHERS.length>0,                     icon:'teacher',  page:'teachers', label:'เพิ่มครูผู้สอน',   hint:'ครูที่จะสอนในโรงเรียน' },
-    { key:'packages', done: !!(DATA.PACKAGES&&DATA.PACKAGES.length),    icon:'wallet',   page:'finance',  label:'ตั้งแพ็กเกจคอร์ส', hint:'กำหนดจำนวนคาบและราคา' },
+    { key:'packages', done: !!(DATA.PACKAGES&&DATA.PACKAGES.length),    icon:'wallet',   page:'finance',  label:'ตั้งแพ็กเกจคอร์ส', hint:'กำหนดจำนวนคาบและราคา',
+      open:()=>{ DATA._financeJump = 'courses'; } },
     { key:'students', done: DATA.STUDENTS.length>0,                     icon:'users',    page:'students', label:'เพิ่มนักเรียน',     hint:'ข้อมูลนักเรียนและผู้ปกครอง' },
     { key:'schedule', done: DATA.SCHEDULE.length>0,                     icon:'calendar', page:'schedule', label:'สร้างตารางเรียน',   hint:'จองคาบเรียนประจำสัปดาห์' },
+    // without LINE, parents get no notifications and can't link — the system is far less useful to them
+    { key:'line',     done: !!(DATA._schoolRaw&&DATA._schoolRaw.line_configured), icon:'settings', page:'settings', label:'เชื่อม LINE Official Account', hint:'ให้ผู้ปกครองรับแจ้งเตือนและเชื่อมบัญชีได้',
+      open:()=>{ DATA._settingsJump = 'line'; } },
     // labels/hints above are Thai keys → rendered through t() below
   ];
   const setupDone  = setupSteps.filter(s=>s.done).length;
-  const showSetup  = DATA._isLiveMode && setupDone < setupSteps.length;
+  // setup is the owner's job — a teacher/finance login shouldn't be told to "connect LINE"
+  const isAdminUser = ['owner','admin'].includes((DATA._userRaw&&DATA._userRaw.role)||'owner');
+  const showSetup  = DATA._isLiveMode && isAdminUser && setupDone < setupSteps.length;
 
   return (
     <div className="content-inner">
@@ -129,7 +135,7 @@ function Dashboard({ go }){
             {setupSteps.map((s,i)=>{
               const isNext = !s.done && setupSteps.slice(0,i).every(x=>x.done);
               return (
-                <div key={s.key} onClick={()=>go(s.page)} style={{ display:"flex", alignItems:"center", gap:13, padding:"11px 13px", borderRadius:11, cursor:"pointer",
+                <div key={s.key} onClick={()=>{ if(s.open) s.open(); go(s.page); }} style={{ display:"flex", alignItems:"center", gap:13, padding:"11px 13px", borderRadius:11, cursor:"pointer",
                   background: s.done ? "transparent" : "var(--surface)",
                   border: isNext ? "1.5px solid var(--primary)" : "1px solid var(--border)",
                   opacity: s.done ? 0.65 : 1 }}>

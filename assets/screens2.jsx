@@ -566,7 +566,15 @@ function Students(){
             ))}
           </tbody>
         </table>
-        {list.length===0 && <div className="empty">ไม่พบนักเรียนที่ตรงกับเงื่อนไข</div>}
+        {list.length===0 && (DATA.STUDENTS.length===0
+          // a brand-new school isn't "filtering wrong" — tell them how to start instead
+          ? <div className="empty" style={{ padding:'32px 16px' }}>
+              <div style={{ fontSize:30, marginBottom:6 }}>👩‍🎓</div>
+              <div style={{ fontWeight:700, color:'var(--text)', marginBottom:4 }}>ยังไม่มีนักเรียน</div>
+              <div style={{ fontSize:13, marginBottom:14 }}>เพิ่มทีละคน หรือกด "นำเข้า" เพื่อนำรายชื่อจาก Excel/CSV เข้ามาทีเดียว</div>
+              {DATA.can('students','manage') && <button className="btn btn-primary" onClick={()=>setAdding(true)}><Icon n="plus" size={18}/> เพิ่มนักเรียนคนแรก</button>}
+            </div>
+          : <div className="empty">ไม่พบนักเรียนที่ตรงกับตัวกรองนี้</div>)}
       </div>
       </>}
 
@@ -1547,6 +1555,14 @@ function AddStudentDrawer({ onClose, onSaved }){
   const [recurDay,setRecurDay] = useState(0);
   const [recurTime,setRecurTime] = useState('15:00');
   const [recurDur,setRecurDur]   = useState('60');
+  // teacher for the weekly class: '' = not chosen yet → default to the first teacher of the
+  // student's first subject (shown in the select, so the owner sees and can change it)
+  const [recurTeacher,setRecurTeacher] = useState('');
+  const recurCat = f.categories[0]||null;
+  const teachersForCat = DATA.TEACHERS.filter(x=>recurCat && (x.cats||[]).includes(recurCat));
+  const otherTeachers  = DATA.TEACHERS.filter(x=>!teachersForCat.includes(x));
+  const tid = (x)=>String(x._dbId??x.id);
+  const recurTeacherEff = recurTeacher!=='' ? recurTeacher : (teachersForCat[0] ? tid(teachersForCat[0]) : 'none');
 
   // optional enrollment invoice — records the sale so revenue shows in reports
   const pkgPrice = (id)=>{ const p=pkgs.find(x=>String(x._dbId||x.id)===String(id)); return p?(Number(p.price)||0):0; };
@@ -1600,12 +1616,18 @@ function AddStudentDrawer({ onClose, onSaved }){
           const [h,m] = recurTime.split(':').map(Number);
           const start_min = h*60+(m||0);
           const primaryCat = f.categories[0]||null;
-          const tc = DATA.TEACHERS.find(t=>t.cats.includes(primaryCat));
-          await DATA.addScheduleSlot({
-            day_of_week: recurDay, start_min, end_min: start_min+Number(recurDur),
-            category: primaryCat, teacher_id: tc?._dbId??tc?.id??null,
-            student_ids: [newS.id],
-          }).catch(console.warn);
+          const tc = DATA.TEACHERS.find(x=>String(x._dbId??x.id)===String(recurTeacherEff));
+          try{
+            await DATA.addScheduleSlot({
+              day_of_week: recurDay, start_min, end_min: start_min+Number(recurDur),
+              category: primaryCat, teacher_id: tc?._dbId??tc?.id??null,
+              student_ids: [newS.id],
+            });
+          }catch(se){
+            // the student IS saved — say so, so the owner doesn't re-submit and duplicate them
+            console.warn(se);
+            alert('บันทึกนักเรียนแล้ว แต่สร้างคาบเรียนประจำไม่สำเร็จ — เพิ่มคาบได้ที่หน้าตารางเรียน'+(se&&se.message?'\n('+se.message+')':''));
+          }
         }
       } else {
         // demo fallback: push locally
@@ -1844,6 +1866,17 @@ function AddStudentDrawer({ onClose, onSaved }){
               <option value="120">2 ชั่วโมง</option>
             </select>
           </div>
+          <div className="field" style={{flex:'1 1 100%'}}>
+            <label>ครูผู้สอน</label>
+            <select value={recurTeacherEff} onChange={e=>setRecurTeacher(e.target.value)}>
+              <option value="none">— ยังไม่ระบุครู —</option>
+              {teachersForCat.map(x=><option key={tid(x)} value={tid(x)}>{x.name||x.nick}</option>)}
+              {otherTeachers.length>0 && teachersForCat.length>0 && <option disabled>──────────</option>}
+              {otherTeachers.map(x=><option key={tid(x)} value={tid(x)}>{x.name||x.nick}</option>)}
+            </select>
+            {recurCat && !teachersForCat.length && DATA.TEACHERS.length>0 &&
+              <div style={{fontSize:12,color:'var(--text-3)',marginTop:4}}>ยังไม่มีครูที่สอนวิชานี้ — เลือกครูเอง หรือแก้วิชาของครูในหน้าครูผู้สอน</div>}
+          </div>
         </div>
       )}
     </Drawer>
@@ -1978,6 +2011,14 @@ function Teachers(){
         <TeacherLeavesPanel showToast={showToast} onClose={()=>setShowLeaves(false)} onChange={refreshLeaveCount}/>
       )}
 
+      {DATA.TEACHERS.length===0 && (
+        <div className="card empty" style={{ marginTop:14, padding:'32px 16px', textAlign:'center' }}>
+          <div style={{ fontSize:30, marginBottom:6 }}>🧑‍🏫</div>
+          <div style={{ fontWeight:700, color:'var(--text)', marginBottom:4 }}>ยังไม่มีครูผู้สอน</div>
+          <div style={{ fontSize:13, color:'var(--text-2)', marginBottom:14 }}>เพิ่มครูพร้อมวิชาที่สอนและเรตค่าสอน — ระบบใช้จับคู่ครูกับคาบเรียนและคำนวณค่าสอนให้</div>
+          <button className="btn btn-primary" onClick={()=>setAdding(true)}><Icon n="plus" size={18}/> เพิ่มครูคนแรก</button>
+        </div>
+      )}
       <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))", gap:16, marginTop:14 }}>
         {DATA.TEACHERS.map(t=>{
           const pay = t.rate*t.hours;
@@ -2298,7 +2339,10 @@ function EvaluateModal({ teacher, onClose, onDone }){
 }
 /* ===================== ADD TEACHER DRAWER ===================== */
 function AddTeacherDrawer({ onClose, onSaved }){
-  const [f,setF] = useState({name:'',categories:['piano'],hourly_rate:'',phone:''});
+  // No subject preselected: a preselected chip made the first tap UNselect it, saving a teacher
+  // with no subjects (their classes then got no teacher). One-subject school → pick that one.
+  const _onlyCat = Object.keys(DATA.CATS).length===1 ? Object.keys(DATA.CATS) : [];
+  const [f,setF] = useState({name:'',categories:_onlyCat,hourly_rate:'',phone:''});
   const [busy,setBusy] = useState(false);
   const [err,setErr] = useState(null);
   const set = (k,v)=>setF(p=>({...p,[k]:v}));
@@ -2326,7 +2370,7 @@ function AddTeacherDrawer({ onClose, onSaved }){
     <Drawer title="เพิ่มครูผู้สอน" sub="กรอกข้อมูลพื้นฐาน (แก้ไขได้ทีหลัง)" onClose={onClose} accent="var(--primary)"
       footer={<>
         <button className="btn btn-ghost" style={{flex:1}} onClick={onClose} disabled={busy}>ยกเลิก</button>
-        <button className="btn btn-primary" style={{flex:1}} onClick={save} disabled={busy||!f.name.trim()}>
+        <button className="btn btn-primary" style={{flex:1}} onClick={save} disabled={busy||!f.name.trim()||!f.categories.length}>
           {busy?'กำลังบันทึก…':<><Icon n="check" size={16}/> เพิ่มครู</>}
         </button>
       </>}>
@@ -2344,6 +2388,7 @@ function AddTeacherDrawer({ onClose, onSaved }){
             </button>
           ))}
         </div>
+        {!f.categories.length && <div style={{fontSize:12,color:'var(--text-3)',marginTop:5}}>เลือกอย่างน้อย 1 วิชา — ระบบใช้จับคู่ครูกับคาบเรียน</div>}
       </div>
       <div style={{display:'flex',gap:12}}>
         <div className="field" style={{flex:1}}>
@@ -2363,7 +2408,7 @@ function AddTeacherDrawer({ onClose, onSaved }){
 function EditTeacherDrawer({ t, onClose, onSaved, onDeleted }){
   const [f,setF] = useState({
     name:t.name||t.nick||'',
-    categories:(t.cats&&t.cats.length)?t.cats.slice():['piano'],
+    categories:(t.cats&&t.cats.length)?t.cats.slice():[],
     hourly_rate:String(t.rate||''),
     phone:t.phone==='-'?'':t.phone||'',
   });
@@ -2551,7 +2596,8 @@ function printReceipt(inv){
 /* ===================== FINANCE ===================== */
 function Finance(){
   useDataVersion();
-  const [tab, setTab] = useState("invoices");
+  // DATA._financeJump lets another screen (the dashboard setup checklist) open a specific tab
+  const [tab, setTab] = useState(()=>{ const j = DATA._financeJump; DATA._financeJump = null; return j || "invoices"; });
   const [addingInv, setAddingInv] = useState(false);
   const [editInv, setEditInv] = useState(null);
   const [invQ, setInvQ] = useState("");
@@ -3107,7 +3153,7 @@ function PackagePricing({ showToast }){
 
       <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(240px,1fr))', gap:14, marginTop:4 }}>
         {packages.map(p=>{
-          const dur = (p.duration_min||p.dur||60)===60 ? '1 ชม.' : (p.duration_min||p.dur||60)===30 ? '30 นาที' : `${p.duration_min||p.dur} น.`;
+          const dur = (p.duration_min||p.dur||60)===60 ? '1 ชม.' : (p.duration_min||p.dur||60)===30 ? '30 นาที' : `${p.duration_min||p.dur} นาที`;
           const per = p.sessions>0 ? Math.round(p.price/p.sessions) : 0;
           const pid = pidOf(p);
           const isEd = editing===pid;
@@ -3213,9 +3259,11 @@ function AddPackageDrawer({ onClose, onSaved }){
 
   const save = async()=>{
     if(!f.price){ setErr('กรุณาระบุราคา'); return; }
+    if(!(parseInt(f.sessions)>=1)){ setErr('กรุณาระบุจำนวนครั้ง (อย่างน้อย 1)'); return; }
+    if(!(parseInt(f.duration_min)>=5)){ setErr('กรุณาระบุระยะเวลาต่อครั้ง (อย่างน้อย 5 นาที)'); return; }
     setBusy(true); setErr(null);
     const payload = {
-      name: f.name.trim() || `คอร์ส ${f.sessions} ครั้ง`,
+      name: f.name.trim() || `คอร์ส ${parseInt(f.sessions)} ครั้ง`,
       sessions: parseInt(f.sessions)||10,
       duration_min: parseInt(f.duration_min)||60,
       price: parseFloat(f.price)||0,
@@ -3243,20 +3291,26 @@ function AddPackageDrawer({ onClose, onSaved }){
         <input value={f.name} onChange={e=>set('name',e.target.value)} placeholder={`คอร์ส ${f.sessions} ครั้ง`}/>
         <div style={{fontSize:12,color:'var(--text-3)',marginTop:4}}>ถ้าไม่ระบุจะใช้ชื่อจากจำนวนครั้งอัตโนมัติ</div>
       </div>
-      <div style={{display:'flex',gap:12}}>
-        <div className="field" style={{flex:1}}>
-          <label>จำนวนครั้ง</label>
-          <select value={f.sessions} onChange={e=>set('sessions',e.target.value)}>
-            {[4,8,10,12,16,20,24].map(n=><option key={n} value={n}>{n} ครั้ง</option>)}
-          </select>
+      {/* Typed values + quick-pick chips: a fixed dropdown blocked common real packages
+          (5 or 30 sessions, 45-minute or 2-hour lessons). */}
+      <div className="field">
+        <label>จำนวนครั้ง</label>
+        <input type="number" inputMode="numeric" min={1} max={500} value={f.sessions}
+          onChange={e=>set('sessions',e.target.value)} placeholder="เช่น 10"/>
+        <div className="tag-filter" style={{flexWrap:'wrap',marginTop:6}}>
+          {[4,8,10,12,16,20,24].map(n=>(
+            <button key={n} type="button" className={"chip"+(String(f.sessions)===String(n)?" active":"")} onClick={()=>set('sessions',String(n))}>{n}</button>
+          ))}
         </div>
-        <div className="field" style={{flex:1}}>
-          <label>ระยะเวลา/ครั้ง</label>
-          <select value={f.duration_min} onChange={e=>set('duration_min',e.target.value)}>
-            <option value={30}>30 นาที</option>
-            <option value={60}>1 ชั่วโมง</option>
-            <option value={90}>1.5 ชั่วโมง</option>
-          </select>
+      </div>
+      <div className="field">
+        <label>ระยะเวลา/ครั้ง (นาที)</label>
+        <input type="number" inputMode="numeric" min={5} max={600} step={5} value={f.duration_min}
+          onChange={e=>set('duration_min',e.target.value)} placeholder="เช่น 60"/>
+        <div className="tag-filter" style={{flexWrap:'wrap',marginTop:6}}>
+          {[[30,'30 นาที'],[45,'45 นาที'],[60,'1 ชม.'],[90,'1.5 ชม.'],[120,'2 ชม.']].map(([v,l])=>(
+            <button key={v} type="button" className={"chip"+(String(f.duration_min)===String(v)?" active":"")} onClick={()=>set('duration_min',String(v))}>{l}</button>
+          ))}
         </div>
       </div>
       <div className="field">

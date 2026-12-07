@@ -1978,6 +1978,7 @@ function LineSettingsSection({ showToast }){
     try{
       await window.API.updateSchool({ line_token: token.trim() });
       setConfigured(true); setToken('');
+      if(DATA._schoolRaw) DATA._schoolRaw.line_configured = true; // ticks the dashboard setup checklist
       showToast('เชื่อมต่อ LINE แล้ว ✓');
     }catch(ex){ showToast(ex.message||'บันทึกไม่สำเร็จ','error'); }
     setBusy(false);
@@ -1999,6 +2000,7 @@ function LineSettingsSection({ showToast }){
     try{
       await window.API.updateSchool({ line_token: '', line_secret: '' });
       setConfigured(false); setSecretCfg(false); setBot(null);
+      if(DATA._schoolRaw) DATA._schoolRaw.line_configured = false;
       showToast('ยกเลิกการเชื่อมต่อแล้ว');
     }catch(ex){ showToast(ex.message||'ทำรายการไม่สำเร็จ','error'); }
     setBusy(false);

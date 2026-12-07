@@ -8,6 +8,9 @@
 .sk-chat-btn:hover{ box-shadow:0 6px 20px rgba(0,0,0,.32); }
 .sk-chat-btn:active{ cursor:grabbing; }
 .sk-chat-btn.is-open{ background:#0a7a70; }
+/* An open app drawer has its Save/Cancel footer in the bottom-right corner — exactly where
+   the bubble sits — so step aside while one is open (unless the chat itself is open). */
+body:has(.drawer) .sk-chat-btn:not(.is-open){ display:none; }
 
 .sk-chat-panel{
   position:fixed; right:20px; bottom:86px; width:336px; max-height:min(70vh,520px);

@@ -93,8 +93,15 @@
     btn.style.bottom = clamp(pos.bottom, 8, window.innerHeight - h - 8) + 'px';
   }
   var pos = loadPos();
+  // Only a position the user dragged to is "theirs"; otherwise follow the layout, so a
+  // window that crosses the 880px breakpoint after load still clears the bottom tab bar.
+  var userPlaced = false;
+  try { userPlaced = !!localStorage.getItem(POS_KEY); } catch (e) {}
   applyBtnPos(pos);
-  window.addEventListener('resize', function () { applyBtnPos(pos); });
+  window.addEventListener('resize', function () {
+    if (!userPlaced) pos = defaultPos();
+    applyBtnPos(pos);
+  });
 
   // Distinguish a tap from a drag by distance: a tap can wobble a few px (touch
   // imprecision, or a browser's own hover/actionability probing) without crossing
@@ -136,6 +143,7 @@
     if (moved) {
       suppressClick = true;
       if (committed) {
+        userPlaced = true;
         try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch (err) {}
       }
     }

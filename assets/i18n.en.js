@@ -109,6 +109,8 @@ window.I18N.en = Object.assign(window.I18N.en || {}, {
   'ข้อมูลนักเรียนและผู้ปกครอง': 'Student and guardian details',
   'สร้างตารางเรียน': 'Create the schedule',
   'จองคาบเรียนประจำสัปดาห์': 'Book weekly classes',
+  'เชื่อม LINE Official Account': 'Connect your LINE Official Account',
+  'ให้ผู้ปกครองรับแจ้งเตือนและเชื่อมบัญชีได้': 'So parents get notifications and can link their account',
   '✓ เสร็จแล้ว': '✓ Done',
   'เริ่มเลย →': 'Start →',
 

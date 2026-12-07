@@ -1,5 +1,15 @@
 /* ============ skooldee — Auth gate + App shell ============ */
 
+/* ---- one-letter school mark for the sidebar / mobile header ----
+   Thai school names nearly all start with "โรงเรียน" / "สถาบัน", so the first
+   character made every school "โ". Skip those prefixes and any leading Thai
+   pre-vowel (เ แ โ ใ ไ) so the mark is the first real consonant/letter. */
+function skdSchoolMark(name){
+  let s = String(name||'').trim().replace(/^(โรงเรียน|สถาบัน|ศูนย์)\s*/, '');
+  s = s.replace(/^[เ-ไ]/, '');
+  return (s[0] || String(name||'S').trim()[0] || 'S').toUpperCase();
+}
+
 /* ---- map API student object → DATA.STUDENTS format ---- */
 function mapStudent(s){
   return {
@@ -385,8 +395,8 @@ function AuthRoot(){
       /* -- override DATA.SCHOOL -- */
       DATA.SCHOOL = {
         name: school.name,
-        sub: school.category||'โรงเรียนกวดวิชา',
-        mark: (school.name||'S')[0].toUpperCase(),
+        sub: school.category||'',
+        mark: skdSchoolMark(school.name),
         owner: user.name||user.email,
         ownerRole: ({owner:'เจ้าของ',admin:'ผู้ดูแล',teacher:'ครูผู้สอน',finance:'การเงิน'})[user.role]||'ผู้ใช้งาน',
       };
@@ -919,10 +929,10 @@ function AuthRoot(){
         DATA._schoolRaw = { ...DATA._schoolRaw, ...updated };
         if(updated.name){
           DATA.SCHOOL.name = updated.name;
-          DATA.SCHOOL.mark = updated.name[0].toUpperCase();
+          DATA.SCHOOL.mark = skdSchoolMark(updated.name);
         }
         if(updated.category!==undefined)
-          DATA.SCHOOL.sub = updated.category||'โรงเรียนกวดวิชา';
+          DATA.SCHOOL.sub = updated.category||'';
         if(updated.near_limit_threshold)
           DATA.setNearLimit(updated.near_limit_threshold);
         bumpData();
@@ -978,7 +988,9 @@ function AuthRoot(){
 // time so they switch language live (see App render below).
 const NAV = [
   { id:"dashboard", label:"ภาพรวม",      m:"ภาพรวม", icon:"grid" },
-  { id:"schedule",  label:"ตารางเรียน",  m:"ตาราง", icon:"calendar", badge:DATA.SCHEDULE.length },
+  // badge is computed at render (liveBadge) — a value here would be frozen at load time,
+  // when DATA still holds the demo schedule (showed "29" to brand-new schools)
+  { id:"schedule",  label:"ตารางเรียน",  m:"ตาราง", icon:"calendar", liveBadge:()=>DATA.SCHEDULE.length },
   { id:"attendance",label:"เช็คชื่อ",     m:"เช็คชื่อ", icon:"clipboard" },
   { id:"homework",  label:"การบ้าน",      m:"การบ้าน", icon:"book" },
   { id:"students",  label:"นักเรียน",     m:"นักเรียน", icon:"users" },
@@ -1225,7 +1237,7 @@ function App({ liveLogout }){
               <span>{t(n.label)}</span>
               {pageLocked(n.id)
                 ? <span className="nav-badge" style={{ background:'var(--accent-soft,#FEF3C7)', color:'var(--accent-ink,#B45309)', fontSize:10, fontWeight:800, letterSpacing:'.03em' }}>ACADEMY</span>
-                : n.badge ? <span className="nav-badge">{n.badge}</span> : null}
+                : (n.liveBadge && n.liveBadge()>0) ? <span className="nav-badge">{n.liveBadge()}</span> : null}
             </button>
           </React.Fragment>
         ))}
@@ -1273,11 +1285,13 @@ function App({ liveLogout }){
               </div>
             );
           })()}
+          {nearN>0 && (
           <div className="side-card" style={{ marginBottom:10, background:"var(--danger-soft)", border:0 }}>
             <div style={{ fontSize:13, fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)" }}>{t('⚠️ คอร์สใกล้หมด {n} คน',{n:nearN})}</div>
             <div style={{ fontSize:12, color:"color-mix(in oklch,var(--danger) 65%,black)", margin:"3px 0 9px" }}>{t('ควรติดต่อชวนต่อคอร์ส')}</div>
             <button className="btn btn-sm" style={{ background:"var(--danger)", color:"#fff", width:"100%" }} onClick={()=>go("students")}>{t('ดูรายชื่อ')}</button>
           </div>
+          )}
           <div className="user-chip">
             <Avatar name={DATA.SCHOOL.owner.replace(/^คุณ/,"")} size={38} color="var(--primary)"/>
             <div style={{ flex:1, minWidth:0 }}>
