@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { all, get, run } from '../db.js';
+import { all, get, run, newStudentLinkCode } from '../db.js';
 import { wrap, bad } from '../util.js';
 import { requireRole } from '../auth.js';
 import { assertStudentCap } from './students.js';
@@ -46,8 +46,8 @@ r.post('/:id/accept', requireRole('owner', 'admin'), wrap((req, res) => {
   const result = run(
     `INSERT INTO students
        (school_id, name, parent_name, parent_phone, line_id, category, status, lead_source, parent_token,
-        sessions_remaining, sessions_total, balance_due, points)
-     VALUES (?,?,?,?,?,?,'active','form',?,0,0,0,0)`,
+        sessions_remaining, sessions_total, balance_due, points, referral_code)
+     VALUES (?,?,?,?,?,?,'active','form',?,0,0,0,0,?)`,
     req.schoolId,
     enr.student_name,
     enr.parent_name || null,
@@ -55,6 +55,7 @@ r.post('/:id/accept', requireRole('owner', 'admin'), wrap((req, res) => {
     enr.line_id || null,
     enr.category || null,
     token,
+    newStudentLinkCode(req.schoolId),
   );
   run("UPDATE enrollment_requests SET status = 'accepted', student_id = ? WHERE id = ?",
     Number(result.lastInsertRowid), enr.id);

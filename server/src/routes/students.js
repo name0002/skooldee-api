@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { all, get, run, tierOf } from '../db.js';
+import { all, get, run, tierOf, newStudentLinkCode } from '../db.js';
 import { wrap, required, bad, nearLimitInfo, courseExpiryInfo, addDaysISO, todayBkk } from '../util.js';
 import { requirePage, ownStudentIds } from '../auth.js';
 import { effectivePlan, planAllows } from '../plans.js';
@@ -70,8 +70,6 @@ function assertStatus(value) {
   }
 }
 
-const codeFor = (name) =>
-  'MARI-' + String(name || 'XX').replace(/\s/g, '').slice(0, 2).toUpperCase() + Math.floor(100 + Math.random() * 900);
 
 // normalise a multi-package enrollment list → { json, total, remaining, firstPkg, firstCat, expires }
 // `expires` is the soonest enrollment expiry (mirrored onto students.course_expires_at). Each
@@ -130,7 +128,7 @@ function insertStudent(sid, b) {
     sid, b.name, b.nickname || null, b.age || null, b.birthday || null, b.parent_name || null, b.parent_phone || null,
     b.line_id || null, primaryCat, categoriesJson, b.teacher_id || null, packageId,
     sessRemain, sessTotal, b.balance_due || 0,
-    status, codeFor(b.nickname || b.name), crypto.randomBytes(8).toString('hex'),
+    status, newStudentLinkCode(sid), crypto.randomBytes(8).toString('hex'),
     b.goal || null, b.email || null, enr ? enr.json : null, b.recipient_type || null, b.honorific || null,
     enr ? enr.expires : null
   );

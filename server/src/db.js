@@ -18,6 +18,21 @@ export const run = (sql, ...params) => db.prepare(sql).run(...params);
 export const get = (sql, ...params) => db.prepare(sql).get(...params);
 export const all = (sql, ...params) => db.prepare(sql).all(...params);
 
+// Student LINE link code ("รหัสเชื่อมต่อ" a parent types into the school's OA).
+// Latin-only so it's easy to type on a phone, and drawn from an alphabet with no
+// look-alikes (0/O, 1/I/L). Must be unique per school: the webhook links the parent
+// to the FIRST student matching the code, so a duplicate would link a parent to
+// someone else's child. The "MARI-" prefix is what the webhook keys on; keep it.
+const LINK_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+export function newStudentLinkCode(schoolId) {
+  for (;;) {
+    const bytes = crypto.randomBytes(5);
+    let s = 'MARI-';
+    for (const b of bytes) s += LINK_ALPHABET[b % LINK_ALPHABET.length];
+    if (!get('SELECT 1 FROM students WHERE school_id = ? AND UPPER(referral_code) = ?', schoolId, s)) return s;
+  }
+}
+
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS schools (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -532,6 +547,13 @@ export function initSchema() {
     for (const u of urows) {
       run('UPDATE users SET line_link_code = ? WHERE id = ?', 'ADM-' + crypto.randomBytes(3).toString('hex').toUpperCase(), u.id);
     }
+  } catch {}
+  // backfill student link codes: students created from the enrollment form / public
+  // trial booking were inserted without one, so their parents had nothing to send.
+  // Existing codes are left alone — parents may already have them.
+  try {
+    const srows = all("SELECT id, school_id FROM students WHERE referral_code IS NULL OR referral_code = ''");
+    for (const s of srows) run('UPDATE students SET referral_code = ? WHERE id = ?', newStudentLinkCode(s.school_id), s.id);
   } catch {}
   // leads belong to the school created at sign-up (scoped per-tenant for the leads list)
   addCol('ALTER TABLE leads ADD COLUMN school_id INTEGER');

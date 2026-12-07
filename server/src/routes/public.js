@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { all, get, run } from '../db.js';
+import { all, get, run, newStudentLinkCode } from '../db.js';
 import { wrap, bad, hhmm, minutesUntilBkk, todayBkk } from '../util.js';
 import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
@@ -29,10 +29,10 @@ function linkOrCreateLeadStudent(schoolId, { name, parentName, phone, lineId, ca
   }
   const res = run(
     `INSERT INTO students (school_id, name, parent_name, parent_phone, line_id, category, status,
-       lead_source, goal, parent_token, sessions_remaining, sessions_total, balance_due, points)
-     VALUES (?,?,?,?,?,?,?,?,?,?,0,0,0,0)`,
+       lead_source, goal, parent_token, sessions_remaining, sessions_total, balance_due, points, referral_code)
+     VALUES (?,?,?,?,?,?,?,?,?,?,0,0,0,0,?)`,
     schoolId, name, parentName || null, phone || null, lineId || null, category || null,
-    status, source, note || null, crypto.randomBytes(8).toString('hex'));
+    status, source, note || null, crypto.randomBytes(8).toString('hex'), newStudentLinkCode(schoolId));
   return Number(res.lastInsertRowid);
 }
 const KIND_LABEL = { group: 'คลาสกลุ่ม', private: 'เรียนตัวต่อตัว', makeup: 'เรียนชดเชย', trial: 'ทดลองเรียน' };
