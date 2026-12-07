@@ -4,7 +4,7 @@
 import { all, get, run } from './db.js';
 import { pushRaw, notifyPlatformOwner, pushToParent } from './line-push.js';
 import { applyDiscount } from './routes/finance.js';
-import { nearLimitInfo, courseExpiryInfo } from './util.js';
+import { nearLimitInfo, courseExpiryInfo, learnerRef } from './util.js';
 import { planAllows } from './plans.js';
 import { alertSchoolAdmins } from './email.js';
 import { holidayOn } from './routes/schedule.js';
@@ -99,12 +99,12 @@ export async function runDaily(now) {
     // 2) student birthday greeting → linked parent (experimental, opt-in)
     if (p.birthday) {
       const kids = all(
-        `SELECT id, name, nickname, line_user_id FROM students
+        `SELECT id, name, nickname, line_user_id, recipient_type, age, honorific FROM students
           WHERE school_id = ? AND line_user_id IS NOT NULL AND line_user_id != ''
             AND birthday IS NOT NULL AND substr(birthday, 6, 5) = ?`, school.id, now.mmdd);
       for (const s of kids) {
         await pushRaw(school.line_token, s.line_user_id,
-          `🎂 สุขสันต์วันเกิดน้อง${s.nickname || s.name} นะคะ!\nขอให้มีความสุข สุขภาพแข็งแรง เก่ง ๆ และสนุกกับการเรียนทุกวันค่ะ 🎉🎈`);
+          `🎂 สุขสันต์วันเกิด${learnerRef(s)} นะคะ!\nขอให้มีความสุข สุขภาพแข็งแรง เก่ง ๆ และสนุกกับการเรียนทุกวันค่ะ 🎉🎈`);
       }
     }
 
@@ -114,7 +114,7 @@ export async function runDaily(now) {
       const tmrHoliday = holidayOn(school.id, tmr.date);
       const labelOf = catLabeller(school.categories_json);
       const kids = all(
-        `SELECT id, name, nickname, line_user_id FROM students
+        `SELECT id, name, nickname, line_user_id, recipient_type, age, honorific FROM students
           WHERE school_id = ? AND status = 'active' AND line_user_id IS NOT NULL AND line_user_id != ''`, school.id);
       for (const s of kids) {
         // recurring weekly slots falling on tomorrow's weekday, minus any cancellation on
@@ -150,7 +150,7 @@ export async function runDaily(now) {
           ],
         };
         await pushRaw(school.line_token, s.line_user_id,
-          `📅 พรุ่งนี้ (${DOW[tmr.dow]} ${tmr.day} ${THAI_MON[tmr.monthIdx]}) น้อง${s.nickname || s.name} มีเรียนค่ะ\n${lines}\n\nรบกวนกดยืนยัน หรือแจ้งลาล่วงหน้าได้เลยนะคะ 🙏`,
+          `📅 พรุ่งนี้ (${DOW[tmr.dow]} ${tmr.day} ${THAI_MON[tmr.monthIdx]}) ${learnerRef(s)} มีเรียนค่ะ\n${lines}\n\nรบกวนกดยืนยัน หรือแจ้งลาล่วงหน้าได้เลยนะคะ 🙏`,
           quickReply);
       }
     }
@@ -162,7 +162,7 @@ export async function runDaily(now) {
       const lead = Number(p.course_expiry_lead || 7);
       const labelOf = catLabeller(school.categories_json);
       const kids = all(
-        `SELECT id, name, nickname, category, packages_json, course_expires_at, sessions_remaining, line_user_id
+        `SELECT id, name, nickname, category, packages_json, course_expires_at, sessions_remaining, line_user_id, recipient_type, age, honorific
            FROM students WHERE school_id = ? AND status = 'active'
             AND line_user_id IS NOT NULL AND line_user_id != ''`, school.id);
       for (const s of kids) {
@@ -171,8 +171,8 @@ export async function runDaily(now) {
         if (ce.days_left !== lead && ce.days_left !== 0) continue; // only the lead-day and expiry-day marks
         const subj = ce.category ? `คอร์ส${labelOf(ce.category)}` : 'คอร์ส';
         const when = ce.days_left === 0
-          ? `${subj}ของน้อง${s.nickname || s.name} หมดอายุวันนี้แล้วค่ะ`
-          : `${subj}ของน้อง${s.nickname || s.name} จะหมดอายุในอีก ${lead} วัน (${ce.expires_at})`;
+          ? `${subj}ของ${learnerRef(s)} หมดอายุวันนี้แล้วค่ะ`
+          : `${subj}ของ${learnerRef(s)} จะหมดอายุในอีก ${lead} วัน (${ce.expires_at})`;
         await pushRaw(school.line_token, s.line_user_id,
           `⏳ ${when}\nเหลืออีก ${s.sessions_remaining || 0} ครั้ง — รบกวนติดต่อโรงเรียนเพื่อต่อคอร์สก่อนหมดอายุนะคะ 🙏`);
       }
@@ -269,7 +269,7 @@ export async function runAutoBilling() {
         const portal = `${APP_URL}/parent.html?token=${s.parent_token}`;
         const discNote = dtype ? '\n(หักส่วนลดประจำตัวแล้ว)' : '';
         await pushToParent(school.id, s.id,
-          `🧾 ใบแจ้งหนี้ค่าเรียนรอบใหม่ของน้อง${s.nickname || s.name}\nจำนวน ฿${Number(amount).toLocaleString()}${discNote}\nชำระเงิน / แนบสลิปได้ที่ 👉 ${portal}`);
+          `🧾 ใบแจ้งหนี้ค่าเรียนรอบใหม่ของ${learnerRef(s)}\nจำนวน ฿${Number(amount).toLocaleString()}${discNote}\nชำระเงิน / แนบสลิปได้ที่ 👉 ${portal}`);
       } catch (e) { console.warn('[auto-billing] student', s.id, e && e.message); }
     }
   }

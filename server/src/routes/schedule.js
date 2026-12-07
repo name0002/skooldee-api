@@ -29,6 +29,12 @@ const withStudents = (slot) => {
   return { ...slot, start: hhmm(slot.start_min), end: hhmm(slot.end_min), students };
 };
 
+// One slot with its teacher's name, same shape as GET / rows — the client renders the
+// response straight into the timetable, so without teacher_name a new class showed "-".
+const slotWithTeacher = (id) => get(
+  `SELECT sl.*, t.name AS teacher_name FROM schedule_slots sl
+     LEFT JOIN teachers t ON t.id = sl.teacher_id WHERE sl.id = ?`, id);
+
 // GET /api/schedule?day=2  (0=Mon..6=Sun) — returns slots grouped with their students.
 // Teachers scoped to 'own' only see classes THEY teach (drives the check-in page too).
 r.get('/', wrap((req, res) => {
@@ -60,7 +66,7 @@ r.post('/', canManage, wrap((req, res) => {
       run('INSERT OR IGNORE INTO slot_students (slot_id, student_id) VALUES (?, ?)', slotId, studentId);
     }
   }
-  res.status(201).json(withStudents(get('SELECT * FROM schedule_slots WHERE id = ?', slotId)));
+  res.status(201).json(withStudents(slotWithTeacher(slotId)));
 }));
 
 // ---- date-specific exceptions (cancel a class on a date / one-time makeup class) ----
@@ -459,7 +465,7 @@ r.patch('/:id', canManage, wrap((req, res) => {
   if (b.title !== undefined) { sets.push('title = ?'); vals.push(b.title || null); }
   if (!sets.length) throw bad('no fields to update');
   run(`UPDATE schedule_slots SET ${sets.join(', ')} WHERE id = ? AND school_id = ?`, ...vals, slot.id, req.schoolId);
-  res.json(withStudents(get('SELECT * FROM schedule_slots WHERE id = ?', slot.id)));
+  res.json(withStudents(slotWithTeacher(slot.id)));
 }));
 
 r.delete('/:id', canManage, wrap((req, res) => {

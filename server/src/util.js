@@ -143,6 +143,13 @@ export function nearLimitInfo(student, threshold) {
 // whether the learner (named in the message body) is a "น้อง" or a "คุณ".
 const LEARNER_HONORIFICS = ['น้อง', 'พี่', 'คุณ'];
 const PARENT_HONORIFICS = ['คุณพ่อ', 'คุณแม่'];
+// Third-person name for the learner in a LINE message ("น้องมิ้น" / "พี่โอ๊ต" / "คุณสมชาย"),
+// honouring the school's per-student honorific instead of always saying "น้อง".
+// Needs the row's name/nickname + recipient_type, age, honorific.
+export function learnerRef(s) {
+  return recipientWords(s.recipient_type, s.nickname || s.name, s.age, s.honorific).studentRef;
+}
+
 export function recipientWords(type, name, age, honorific) {
   const n = name || '';
   const a = Number(age);

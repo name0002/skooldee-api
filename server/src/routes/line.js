@@ -2,6 +2,7 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import { all, get, run } from '../db.js';
 import { maybeNotifyTeacher } from '../line-push.js';
+import { learnerRef } from '../util.js';
 
 const r = Router();
 
@@ -48,7 +49,7 @@ r.post('/webhook/:schoolId', async (req, res) => {
         const studentId = Number(params.get('sid'));
         const date = String(params.get('date') || '');
         // security: only the LINE account actually linked to this student may answer
-        const stu = get('SELECT id, name, nickname FROM students WHERE id = ? AND school_id = ? AND line_user_id = ?',
+        const stu = get('SELECT id, name, nickname, recipient_type, age, honorific FROM students WHERE id = ? AND school_id = ? AND line_user_id = ?',
           studentId, sid, userId);
         if (!stu || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
           await reply(school.line_token, ev.replyToken, 'ขออภัยค่ะ ไม่พบรายการเรียนนี้ในระบบ 🙏');
@@ -59,11 +60,11 @@ r.post('/webhook/:schoolId', async (req, res) => {
                VALUES (?,?,?,?,datetime('now'))
              ON CONFLICT(student_id, date) DO UPDATE SET status = excluded.status, responded_at = datetime('now')`,
           sid, stu.id, date, status);
-        const nm = stu.nickname || stu.name;
+        const nm = learnerRef(stu);
         if (status === 'confirmed') {
-          await reply(school.line_token, ev.replyToken, `รับทราบค่ะ ✓ ยืนยันการมาเรียนของน้อง${nm} แล้วนะคะ ไว้เจอกันค่ะ 😊`);
+          await reply(school.line_token, ev.replyToken, `รับทราบค่ะ ✓ ยืนยันการมาเรียนของ${nm} แล้วนะคะ ไว้เจอกันค่ะ 😊`);
         } else {
-          await reply(school.line_token, ev.replyToken, `รับทราบการลาของน้อง${nm} ค่ะ 🙏 ทางโรงเรียนจะแจ้งครูให้นะคะ`);
+          await reply(school.line_token, ev.replyToken, `รับทราบการลาของ${nm} ค่ะ 🙏 ทางโรงเรียนจะแจ้งครูให้นะคะ`);
           // alert the student's teacher(s) for that weekday (gated by the t_absent pref)
           const dow = (new Date(date + 'T00:00:00Z').getUTCDay() + 6) % 7; // → Mon=0..Sun=6
           const teachers = all(
@@ -72,7 +73,7 @@ r.post('/webhook/:schoolId', async (req, res) => {
             stu.id, sid, dow);
           for (const t of teachers) {
             await maybeNotifyTeacher(sid, t.teacher_id, 't_absent',
-              `🙏 ผู้ปกครองแจ้งลาล่วงหน้า: น้อง${nm} จะไม่มาเรียนวันที่ ${date} ค่ะ`);
+              `🙏 ผู้ปกครองแจ้งลาล่วงหน้า: ${nm} จะไม่มาเรียนวันที่ ${date} ค่ะ`);
           }
         }
       } else if (action === 'packages') {
@@ -165,12 +166,12 @@ r.post('/webhook/:schoolId', async (req, res) => {
 // and the "คอร์สคงเหลือ" Rich Menu text button.
 async function replyPackages(token, replyToken, sid, userId) {
   const students = all(
-    'SELECT name, nickname, sessions_remaining, packages_json FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
+    'SELECT name, nickname, sessions_remaining, packages_json, recipient_type, age, honorific FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
     userId, sid, 'inactive'
   );
   if (students.length) {
     const lines = students.map((s) => {
-      const nm = `น้อง${s.nickname || s.name}`;
+      const nm = learnerRef(s);
       let pkgs = [];
       try { if (s.packages_json) { const a = JSON.parse(s.packages_json); if (Array.isArray(a)) pkgs = a; } } catch { /* ignore */ }
       const perSubject = pkgs.filter((p) => p && (p.sessions_total || 0) > 0);
@@ -190,13 +191,13 @@ async function replyPackages(token, replyToken, sid, userId) {
 // and the "ข้อมูลของฉัน" Rich Menu text button.
 async function replyParentPortal(token, replyToken, sid, userId) {
   const students = all(
-    'SELECT name, nickname, parent_token FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
+    'SELECT name, nickname, parent_token, recipient_type, age, honorific FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
     userId, sid, 'inactive'
   );
   if (students.length) {
     // one link opens the combined family page (shows every linked child with a switcher)
     const link = `https://skooldee.com/parent?token=${students[0].parent_token}`;
-    const names = students.map((s) => `น้อง${s.nickname || s.name}`).join(', ');
+    const names = students.map((s) => learnerRef(s)).join(', ');
     const who = students.length > 1
       ? `ดูข้อมูลบุตรหลานทุกคน (${names}) ได้ที่ลิงก์เดียวค่ะ`
       : `ดูข้อมูล${names}ได้ที่นี่ค่ะ`;
@@ -215,12 +216,12 @@ async function replyParentPortal(token, replyToken, sid, userId) {
 // every follower, so a static URL can't tell the two apart — but the postback knows the userId.
 async function replyBooking(token, replyToken, sid, userId, slug) {
   const students = all(
-    'SELECT name, nickname, parent_token FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
+    'SELECT name, nickname, parent_token, recipient_type, age, honorific FROM students WHERE line_user_id = ? AND school_id = ? AND status != ? ORDER BY id',
     userId, sid, 'inactive'
   );
   if (students.length) {
     const lines = students.map((s) =>
-      `• น้อง${s.nickname || s.name}\nhttps://skooldee.com/book?token=${s.parent_token}`);
+      `• ${learnerRef(s)}\nhttps://skooldee.com/book?token=${s.parent_token}`);
     await reply(token, replyToken,
       `🗓️ จองคลาส / เรียนชดเชย\n\nกดลิงก์เพื่อดูตารางเรียนประจำ จองคลาสเพิ่ม หรือแจ้งขอเรียนชดเชยได้เลยค่ะ\n\n${lines.join('\n\n')}\n\n(กดลิงก์เพื่อเปิดในเบราว์เซอร์)`);
   } else {
