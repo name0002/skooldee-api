@@ -1102,6 +1102,32 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 }/*EDITMODE-END*/;
 
 /* ---- Notification Bell Panel ---- */
+/* phone account menu — who's signed in + change password + log out */
+function SkdAccountMenu({ onClose, onChangePw, onLogout }){
+  React.useEffect(()=>{
+    const h = ()=>onClose();
+    document.addEventListener('mousedown', h);
+    return ()=>document.removeEventListener('mousedown', h);
+  },[]);
+  const item = { display:'flex', alignItems:'center', gap:10, width:'100%', padding:'12px 14px', border:0,
+    background:'none', cursor:'pointer', fontSize:14, fontWeight:600, color:'var(--text)', textAlign:'left' };
+  return (
+    <div onMouseDown={e=>e.stopPropagation()}
+      style={{ position:'absolute', top:'calc(100% + 8px)', right:0, width:240,
+        background:'var(--surface)', border:'1px solid var(--border)', borderRadius:'var(--radius-lg)',
+        boxShadow:'var(--shadow-lg)', zIndex:500, overflow:'hidden' }}>
+      <div style={{ padding:'12px 14px', borderBottom:'1px solid var(--border)' }}>
+        <div style={{ fontWeight:700, fontSize:14 }}>{DATA.SCHOOL.owner}</div>
+        <div style={{ fontSize:12, color:'var(--text-3)' }}>{DATA.SCHOOL.ownerRole} · {DATA.SCHOOL.name}</div>
+      </div>
+      <button style={item} onClick={onChangePw}><Icon n="key" size={17}/> {t('เปลี่ยนรหัสผ่าน')}</button>
+      <button style={{ ...item, color:'var(--danger)', borderTop:'1px solid var(--border)' }} onClick={onLogout}>
+        <Icon n="logout" size={17}/> {t('ออกจากระบบ')}
+      </button>
+    </div>
+  );
+}
+
 function NotifPanel({ nearStudents, overdueHW, onClose, go }){
   React.useEffect(()=>{
     const h = ()=>onClose();
@@ -1179,6 +1205,7 @@ function App({ liveLogout }){
   const [tw, setTweak] = useTweaks(TWEAK_DEFAULTS);
   const [page, setPage] = useState(()=> localStorage.getItem("bm-page") || "dashboard");
   const [changingPw, setChangingPw] = useState(false);
+  const [acctOpen, setAcctOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [checkoutOk, setCheckoutOk] = useState(false);
 
@@ -1356,6 +1383,16 @@ function App({ liveLogout }){
             </button>
             {notifOpen && <NotifPanel nearStudents={nearStudents} overdueHW={overdueHW} onClose={()=>setNotifOpen(false)} go={go}/>}
           </div>
+          {/* phone only: the sidebar (with its logout + change-password buttons) is hidden on
+              narrow screens, and a teacher's bottom bar has no ตั้งค่า — this is their only way out */}
+          {liveLogout && <div className="only-mobile" style={{ position:'relative' }}>
+            <button className="icon-btn" aria-label={t('บัญชีของฉัน')} title={t('บัญชีของฉัน')}
+              onMouseDown={e=>{ e.stopPropagation(); setAcctOpen(v=>!v); }} style={{ padding:0 }}>
+              <Avatar name={DATA.SCHOOL.owner.replace(/^คุณ/,"")} size={30} color="var(--primary)"/>
+            </button>
+            {acctOpen && <SkdAccountMenu onClose={()=>setAcctOpen(false)}
+              onChangePw={()=>{ setAcctOpen(false); setChangingPw(true); }} onLogout={liveLogout}/>}
+          </div>}
         </header>
 
         {checkoutOk && (

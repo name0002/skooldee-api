@@ -54,6 +54,7 @@ window.I18N.en = Object.assign(window.I18N.en || {}, {
 
   /* ---- user chip / topbar ---- */
   'เปลี่ยนรหัสผ่าน': 'Change password',
+  'บัญชีของฉัน': 'My account',
   'ออกจากระบบ': 'Log out',
   'ค้นหานักเรียน ครู หรือคอร์ส...': 'Search students, teachers or courses...',
   'ชำระเงินสำเร็จ! แผนของคุณจะเปิดใช้งานภายในไม่กี่นาที': 'Payment successful! Your plan activates within minutes',
