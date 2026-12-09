@@ -551,7 +551,11 @@ function AuthRoot(){
       DATA.REFERRALS = (Array.isArray(referralRows)?referralRows:[]).map(mapApiReferral);
 
       /* -- update revenue history (7-month bar chart) -- */
-      if(Array.isArray(revenueHistory) && revenueHistory.length){
+      if(DATA.can && !DATA.can('finance','view')){
+        // no money access (a teacher, by default): the server withholds revenue, so never
+        // fall back to the demo figures below — those would show as fake school income
+        DATA.REVENUE = [];
+      } else if(Array.isArray(revenueHistory) && revenueHistory.length){
         DATA.REVENUE = revenueHistory.map(r=>({ m:r.label, v:r.revenue }));
       } else if(dashboard.kpis && dashboard.kpis.revenue_month!=null){
         DATA.REVENUE[DATA.REVENUE.length-1].v = dashboard.kpis.revenue_month;

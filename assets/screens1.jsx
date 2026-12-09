@@ -88,7 +88,9 @@ function Dashboard({ go }){
   const nearList = DATA.STUDENTS.filter(DATA.isNearEnding);
   const _h = new Date().getHours();
   const greeting = _h<12 ? t('สวัสดีตอนเช้า') : _h<17 ? t('สวัสดีตอนบ่าย') : _h<21 ? t('สวัสดีตอนเย็น') : t('สวัสดี');
-  const canFinance = ['owner','admin','finance'].includes((DATA._userRaw&&DATA._userRaw.role)||'owner');
+  // same rule the server uses for revenue (finance page access), so a teacher the owner
+  // granted finance access sees it too, and nobody else gets a chart of demo numbers
+  const canFinance = DATA.can ? DATA.can('finance','view') : ['owner','admin','finance'].includes((DATA._userRaw&&DATA._userRaw.role)||'owner');
 
   // first-run setup checklist — guides new owners through initial setup, in order
   const setupSteps = [
@@ -233,14 +235,14 @@ function Dashboard({ go }){
       <div style={{ display:"grid", gridTemplateColumns:"1.6fr 1fr", gap:18, alignItems:"start" }} className="dash-cols">
         {/* left */}
         <div style={{ display:"flex", flexDirection:"column", gap:18 }}>
-          <div className="card card-pad">
+          {canFinance && <div className="card card-pad">
             <SectionHead title={t("รายได้ย้อนหลัง 7 เดือน")}>
               <span className="badge" style={{ background:"var(--ok-soft)", color:"color-mix(in oklch,var(--ok) 75%,black)" }}>
                 <Icon n="trendUp" size={14}/> {prevRev>0 ? `+${revDelta}%` : t('เดือนนี้')}
               </span>
             </SectionHead>
             <BarChart data={DATA.REVENUE} height={150} color="var(--primary)"/>
-          </div>
+          </div>}
 
           <div className="card">
             <div className="card-pad" style={{ paddingBottom:6 }}>
