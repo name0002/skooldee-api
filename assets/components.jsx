@@ -353,6 +353,98 @@ function Stars({ value, size=15 }){
 }
 window.Stars = Stars;
 
+/* ---- renewal ("คอร์สใกล้หมด") LINE message — shared by the single + bulk senders ---- */
+function skdRenewalMsg(student){
+  const schoolName = DATA.SCHOOL&&DATA.SCHOOL.name ? DATA.SCHOOL.name : 'โรงเรียน';
+  const slug = DATA._schoolRaw&&DATA._schoolRaw.slug ? DATA._schoolRaw.slug : 'school';
+  const pkgTxt = student.dur===60 ? "1 ชม." : "30 นาที";
+  const nm = String(student.name||'').replace(/^(น้อง|พี่|น้า|แม่)/,"");
+  const w = (DATA.recipientWords||((t,nm2)=>({greet:`คุณพ่อคุณแม่ของน้อง${nm2}`})))(student.recipient||'parent', nm, student.age, student.honorific);
+  return `สวัสดีค่ะ 🎶 ${schoolName}
+เรียนแจ้ง${w.greet} ค่ะ
+
+คอร์ส${(DATA.CATS[student.cats&&student.cats[0]]||{}).label||'ดนตรี'} (${pkgTxt}/ครั้ง) ใกล้จะหมดแล้วนะคะ เหลืออีกเพียง ${student.remaining} ครั้ง 🔔
+
+สนใจต่อคอร์สเพื่อเรียนต่อเนื่อง กดลิงก์ด้านล่างหรือทักแชทได้เลยค่ะ 💬
+👉 https://skooldee.com/${slug}/renew`;
+}
+window.skdRenewalMsg = skdRenewalMsg;
+
+/* ---- bulk "แจ้งใกล้หมด" — really sends, one LINE push per linked parent ---- */
+// Replaces a button that only showed "ส่งแล้ว" without sending anything. Parents who
+// haven't linked LINE can't be reached, so they're listed separately, never counted as sent.
+function BulkRenewNotify({ students, onClose, onDone }){
+  const linked = students.filter(s=>s.lineLinked);
+  const unlinked = students.filter(s=>!s.lineLinked);
+  const [sending, setSending] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [stopNote, setStopNote] = useState('');
+  useEffect(()=>{ const h=(e)=>e.key==="Escape"&&!sending&&onClose(); window.addEventListener("keydown",h); return ()=>window.removeEventListener("keydown",h); },[sending]);
+  const send = async ()=>{
+    setSending(true); setStopNote('');
+    let sent=0, failed=0;
+    for(let i=0;i<linked.length;i++){
+      const s=linked[i];
+      let r;
+      if(DATA._isLiveMode && window.API && window.API.notifyLine){
+        try{ r = await window.API.notifyLine({ student_id:s._dbId||null, message:skdRenewalMsg(s) }); }
+        catch(e){ r = { sent:false, error:true }; }
+      } else r = { sent:true };
+      // school-wide blockers (plan without LINE / no token / bad token): stop instead of
+      // repeating the same failure for every parent
+      if(r && !r.sent && (r.plan_blocked || (r.simulated && !r.connected) || r.error==='line_api_error')){
+        // keep the window open so the reason stays readable; say how many already went out
+        setStopNote((r.plan_blocked ? (r.note||'แผนปัจจุบันส่ง LINE ไม่ได้') : DATA.lineResultMsg(r))
+          + (sent ? ` (ส่งไปแล้ว ${sent} คนก่อนหยุด)` : ''));
+        setSending(false);
+        return;
+      }
+      if(r && r.sent) sent++; else failed++;
+      setProgress(i+1);
+    }
+    setSending(false);
+    onDone({ sent, failed });
+  };
+  const nameList = (arr)=> arr.map(s=>s.name+` (เหลือ ${s.remaining})`).join(', ');
+  return (
+    <>
+      <div className="scrim" onClick={()=>!sending&&onClose()}></div>
+      <div className="modal">
+        <div className="modal-head">
+          <div className="line-logo">LINE</div>
+          <div style={{ flex:1 }}>
+            <div style={{ fontFamily:"var(--ff-display)", fontWeight:700, fontSize:16 }}>แจ้งคอร์สใกล้หมด</div>
+            <div style={{ fontSize:12.5, color:"var(--text-3)" }}>นักเรียน {students.length} คนคอร์สใกล้หมด</div>
+          </div>
+          <button className="icon-btn" onClick={onClose} disabled={sending}><Icon n="x" size={18}/></button>
+        </div>
+        <div className="modal-body">
+          <div style={{ fontSize:13.5, lineHeight:1.6 }}>
+            <div style={{ fontWeight:700, color:"#06a648" }}>✓ จะส่งถึง {linked.length} คน (ผู้ปกครองเชื่อม LINE แล้ว)</div>
+            {linked.length>0 && <div style={{ color:"var(--text-2)", marginBottom:8 }}>{nameList(linked)}</div>}
+            {unlinked.length>0 && <>
+              <div style={{ fontWeight:700, color:"var(--text-2)" }}>✕ ส่งไม่ได้ {unlinked.length} คน (ยังไม่ได้เชื่อม LINE — ต้องโทรหรือทักเอง)</div>
+              <div style={{ color:"var(--text-3)" }}>{nameList(unlinked)}</div>
+            </>}
+          </div>
+          {linked.length>0 && <>
+            <div style={{ fontSize:12.5, color:"var(--text-3)", margin:"12px 0 6px" }}>ตัวอย่างข้อความ (ชื่อและจำนวนครั้งจะเปลี่ยนตามแต่ละคน)</div>
+            <div className="line-preview"><div className="line-bubble">{skdRenewalMsg(linked[0])}</div></div>
+          </>}
+          {stopNote && <div style={{ marginTop:12, padding:"10px 12px", borderRadius:9, background:"var(--danger-soft, #fdecec)", color:"var(--danger)", fontSize:13 }}>ส่งไม่สำเร็จ: {stopNote}</div>}
+        </div>
+        <div className="modal-foot">
+          <button className="btn btn-ghost" style={{ flex:1 }} onClick={onClose} disabled={sending}>ปิด</button>
+          {linked.length>0 && <button className="btn" style={{ flex:1.4, background:"#06c755", color:"#fff" }} disabled={sending} onClick={send}>
+            {sending ? `กำลังส่ง… ${progress}/${linked.length}` : <><Icon n="check" size={17}/> ส่งถึง {linked.length} คน</>}
+          </button>}
+        </div>
+      </div>
+    </>
+  );
+}
+window.BulkRenewNotify = BulkRenewNotify;
+
 /* ---- LINE notify modal ---- */
 function LineNotify({ student, homework, referral, onClose, onSent }){
   const [sending, setSending] = useState(false);
@@ -403,13 +495,7 @@ ${w.care}`;
 ดูรายละเอียดคอร์สได้ที่นี่ค่ะ 👇
 👉 ${link}` :
    homework ? buildHomework() :
-`สวัสดีค่ะ 🎶 ${schoolName}
-เรียนแจ้ง${w.greet} ค่ะ
-
-คอร์ส${(DATA.CATS[student.cats&&student.cats[0]]||{}).label||'ดนตรี'} (${pkgTxt}/ครั้ง) ใกล้จะหมดแล้วนะคะ เหลืออีกเพียง ${student.remaining} ครั้ง 🔔
-
-สนใจต่อคอร์สเพื่อเรียนต่อเนื่อง กดลิงก์ด้านล่างหรือทักแชทได้เลยค่ะ 💬
-👉 ${link}`);
+   skdRenewalMsg(student));
   useEffect(()=>{ const h=(e)=>e.key==="Escape"&&onClose(); window.addEventListener("keydown",h); return ()=>window.removeEventListener("keydown",h); },[]);
   return (
     <>

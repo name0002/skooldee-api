@@ -459,6 +459,7 @@ function Students(){
   const [importing, setImporting] = useState(false);
   const [view, setView] = useState('list'); // 'list' | 'pipeline'
   const [showEnroll, setShowEnroll] = useState(false);
+  const [bulkRenew, setBulkRenew] = useState(false);
   const [toast, showToast] = useToast();
   const pendingEnroll = (DATA.ENROLLMENTS||[]).length;
 
@@ -487,7 +488,7 @@ function Students(){
                 background: view===v?'var(--primary)':'transparent', color: view===v?'#fff':'var(--text-2)' }}>{l}</button>
             ))}
           </div>
-          {nearCount>0 && <button className="btn btn-ghost" onClick={()=>showToast(`ส่งแจ้งเตือน LINE ถึงผู้ปกครอง ${nearCount} คนแล้ว`)} style={{ color:"#06c755", borderColor:"color-mix(in oklch,#06c755 35%,var(--border))" }}><Icon n="bell" size={16}/> แจ้งใกล้หมด ({nearCount})</button>}
+          {nearCount>0 && <button className="btn btn-ghost" onClick={()=>setBulkRenew(true)} style={{ color:"#06c755", borderColor:"color-mix(in oklch,#06c755 35%,var(--border))" }}><Icon n="bell" size={16}/> แจ้งใกล้หมด ({nearCount})</button>}
           <button className="btn btn-ghost" title="ส่งออกรายชื่อนักเรียน CSV" onClick={()=>{
             const rows=[['ชื่อ','ครู','ประเภท','สถานะ','แพ็กเกจ (ครั้ง)','คงเหลือ','ยอดค้างชำระ','เบอร์ผู้ปกครอง','ผู้ปกครอง','วันที่สมัคร'],
               ...list.map(s=>[s.name,s.teacher,(s.cats||[]).join('/'),s.status,s.pkg,s.remaining,s.balance,s.phone,s.guardian,s.joined])];
@@ -583,6 +584,9 @@ function Students(){
         onSaved={()=>{ setAdding(false); showToast("เพิ่มนักเรียนใหม่แล้ว ✓"); }}/>}
       {importing && <ImportStudentsDrawer onClose={()=>setImporting(false)}
         onDone={(n)=>{ setImporting(false); showToast(`นำเข้านักเรียน ${n} คนแล้ว ✓`); }}/>}
+      {bulkRenew && <BulkRenewNotify students={DATA.STUDENTS.filter(DATA.isNearEnding)} onClose={()=>setBulkRenew(false)}
+        onDone={({sent,failed})=>{ setBulkRenew(false);
+          showToast(`ส่งแจ้งเตือน LINE ถึงผู้ปกครองแล้ว ${sent} คน`+(failed?` · ส่งไม่สำเร็จ ${failed} คน`:'')); }}/>}
       {toast}
     </div>
   );
