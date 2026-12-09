@@ -404,7 +404,8 @@ function Reports(){
   const currMonthLabel= revLen ? (DATA.REVENUE[mIdx]?.m||'') : '';
 
   const activeCount = DATA.STUDENTS.filter(s=>s.status==="active").length;
-  const trialCount = DATA.STUDENTS.filter(s=>s.status==="trial").length;
+  // on trial = booked or done a trial, not enrolled yet (counted only the legacy "trial" before → always 0)
+  const trialCount = DATA.STUDENTS.filter(s=>SKD_TRIAL_STATUSES.includes(s.status)).length;
   const totalHours = DATA.TEACHERS.reduce((a,t)=>a+t.hours,0);
   const totalPay = DATA.TEACHERS.reduce((a,t)=>a+t.rate*t.hours,0);
   const outstanding = DATA.STUDENTS.reduce((a,s)=>a+s.balance,0);
@@ -431,7 +432,7 @@ function Reports(){
       ['คอร์สใกล้หมด', nearN+' คน'],
       [''],
       ['ชื่อนักเรียน','ครู','สถานะ','แพ็กเกจ (ครั้ง)','คงเหลือ','ยอดค้างชำระ'],
-      ...DATA.STUDENTS.map(s=>[s.name, s.teacher, s.status==='active'?'กำลังเรียน':s.status==='trial'?'ทดลอง':'พัก', s.pkg, s.remaining, s.balance]),
+      ...DATA.STUDENTS.map(s=>[s.name, s.teacher, (DATA.STATUS[s.status]||{}).label||s.status, s.pkg, s.remaining, s.balance]),
       [''],
       ['ครูผู้สอน','ชั่วโมง','เรต/ชม.','ค่าสอน'],
       ...DATA.TEACHERS.map(t=>[t.nick, t.hours, t.rate, t.rate*t.hours]),

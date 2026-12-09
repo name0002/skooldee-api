@@ -524,7 +524,7 @@ function Students(){
           </button>
         ))}
         <span style={{ width:1, background:"var(--border)", margin:"2px 4px" }}></span>
-        {[["all","ทั้งหมด"],...Object.entries(DATA.STATUS).map(([k,v])=>[k,v.label])].map(([k,l])=>(
+        {[["all","ทั้งหมด"],...skdStatusEntries(DATA.STUDENTS.some(s=>s.status==='trial')?'trial':null).map(([k,v])=>[k,v.label])].map(([k,l])=>(
           <button key={k} className={"chip"+(status===k?" active":"")} onClick={()=>setStatus(k)}>{l}</button>
         ))}
         <button className={"chip"+(nearOnly?" active":"")} onClick={()=>setNearOnly(v=>!v)}
@@ -800,7 +800,7 @@ function StudentDrawer({ s, onClose }){
             </div>
             <div className="field" style={{ flex:1 }}><label>สถานะ</label>
               <select value={f.status} onChange={e=>set("status",e.target.value)}>
-                {Object.entries(DATA.STATUS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
+                {skdStatusEntries(f.status).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
               </select>
             </div>
           </div>
@@ -1692,7 +1692,7 @@ function AddStudentDrawer({ onClose, onSaved }){
         <div className="field" style={{flex:1}}>
           <label>สถานะ</label>
           <select value={f.status} onChange={e=>set('status',e.target.value)}>
-            {Object.entries(DATA.STATUS).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
+            {skdStatusEntries(f.status).map(([k,v])=><option key={k} value={k}>{v.label}</option>)}
           </select>
         </div>
       </div>

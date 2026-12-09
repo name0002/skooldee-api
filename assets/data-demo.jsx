@@ -55,11 +55,11 @@ function mkStudent(id, name, cats, over){
   const h = hashStr(name);
   const pkg = [10,10,10,4][h%4];
   const dur = (h%4===0) ? 30 : 60;
-  const statusPool = ["active","active","active","active","active","trial","paused"];
+  const statusPool = ["active","active","active","active","active","trial_done","paused"];
   const status = statusPool[h%statusPool.length];
   let remaining = h % (pkg+1);
   if(status==="paused") remaining = 0;
-  if(status==="trial") remaining = 1;
+  if(status==="trial_done") remaining = 1;
   const m = (h%28)+1, mm = ((h>>3)%12);
   const joined = `2025-${String((mm%12)+1).padStart(2,"0")}-${String(m).padStart(2,"0")}`;
   const phone = `08${h%9}-${String(h%900+100)}-${String((h>>4)%9000+1000)}`;
@@ -90,7 +90,7 @@ const STUDENT_SEED = [
   ["น้องแทนคุณ",["guitar"],{balance:1900,remaining:1,status:"active"}], ["น้องฟ้าใส",["sing"]],
   ["น้องจังโกะ",["drums"in CATS?"drums":"piano"]], ["น้องมินตรา",["dance"],{remaining:2,status:"active"}],
   ["น้องปุณณ์",["art"]], ["น้องไทก้า",["piano"]], ["น้องลีลา",["dance"]],
-  ["น้องโอบนุช",["sing"],{status:"trial"}], ["น้องกานต์",["guitar"]], ["น้องพราว",["art"],{remaining:1,status:"active"}],
+  ["น้องโอบนุช",["sing"],{status:"trial_done"}], ["น้องกานต์",["guitar"]], ["น้องพราว",["art"],{remaining:1,status:"active"}],
   ["น้องเซย่า",["piano"]], ["น้องริว",["dance"]], ["น้องแพรวา",["sing","piano"]], ["น้องเอม",["art"],{status:"trial"}],
 ];
 const __studOv = (()=>{ try{ return JSON.parse(localStorage.getItem(PFX+"students")||"{}"); }catch(e){ return {}; } })();
@@ -214,11 +214,19 @@ const STATUS = {
   trial_scheduled: { label:"นัดทดลองเรียน",   color:"var(--c-dance)",  soft:"var(--c-dance-soft)" },
   trial_done:      { label:"ทดลองเรียนแล้ว",  color:"var(--c-sing)",   soft:"var(--c-sing-soft)" },
   active:          { label:"กำลังเรียน",       color:"var(--ok)",       soft:"var(--ok-soft)" },
-  trial:           { label:"ทดลองเรียน",       color:"var(--warn)",     soft:"var(--warn-soft)" },
   paused:          { label:"พักเรียน",         color:"var(--text-3)",   soft:"var(--surface-3)" },
+  // legacy: the old single "trial" status, superseded by นัดทดลองเรียน / ทดลองเรียนแล้ว.
+  // Still labelled for any old record, but not offered in pickers/filters (see skdStatusEntries).
+  trial:           { label:"ทดลองเรียน",       color:"var(--warn)",     soft:"var(--warn-soft)", legacy:true },
 };
 // pipeline funnel order (subset of STATUS used as sales stages)
 const PIPELINE_STAGES = ['lead','trial_scheduled','trial_done','active'];
+// statuses that mean "on trial, not yet enrolled" (reports count these as trial students)
+const SKD_TRIAL_STATUSES = ['trial_scheduled','trial_done','trial'];
+// status choices for pickers/filters: hides legacy ones unless `keep` (the current value) is one
+function skdStatusEntries(keep){
+  return Object.entries(DATA.STATUS).filter(([k,v])=>!v.legacy || k===keep);
+}
 
 const DAYS = [
   {d:"จันทร์", short:"จ", n:"1"}, {d:"อังคาร", short:"อ", n:"2"}, {d:"พุธ", short:"พ", n:"3"},
