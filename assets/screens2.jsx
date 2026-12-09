@@ -1569,7 +1569,12 @@ function AddStudentDrawer({ onClose, onSaved }){
   const suggestedAmount = enrollments.reduce((a,e)=>a+pkgPrice(e.package_id),0);
   const [bill,setBill]           = useState(true);
   const [billAmount,setBillAmount] = useState('');   // '' = use suggested (package prices)
-  const [billStatus,setBillStatus] = useState('paid');
+  // No default: "paid" booked revenue for students who hadn't paid (e.g. when moving an
+  // existing roster in), "unpaid" would show parents a balance they don't owe. The owner
+  // picks one; saving without a choice points them at this section.
+  const [billStatus,setBillStatus] = useState(null);
+  const [payErr,setPayErr] = useState(false);
+  const payRef = React.useRef(null);
   const [billMethod,setBillMethod] = useState('transfer');
   const effAmount = billAmount!=='' ? Math.max(0,Number(billAmount)||0) : suggestedAmount;
   // a prospect in the pipeline (สนใจ/ทดลอง) hasn't enrolled yet → no enrollment invoice
@@ -1577,6 +1582,11 @@ function AddStudentDrawer({ onClose, onSaved }){
 
   const save = async()=>{
     if(!f.name.trim()) return;
+    if(bill && billable && effAmount>0 && !billStatus){
+      setPayErr(true);
+      if(payRef.current) payRef.current.scrollIntoView({ block:'center', behavior:'smooth' });
+      return;
+    }
     setBusy(true);
     const payload = {
       name: f.name.trim(),
@@ -1812,11 +1822,15 @@ function AddStudentDrawer({ onClose, onSaved }){
               {billAmount==='' && suggestedAmount>0 && <div style={{fontSize:11,color:'var(--text-3)',marginTop:3}}>ราคาแพ็กเกจ {DATA.baht?DATA.baht(suggestedAmount):suggestedAmount}</div>}
               {billAmount==='' && suggestedAmount===0 && <div style={{fontSize:11,color:'var(--warn)',marginTop:3}}>แพ็กเกจนี้ยังไม่ตั้งราคา — กรอกยอดเอง</div>}
             </div>
-            <div style={{flex:'1 1 150px'}}>
-              <div style={{fontSize:11,color:'var(--text-3)',marginBottom:5}}>สถานะการชำระ</div>
+            <div ref={payRef} style={{flex:'1 1 150px'}}>
+              <div style={{fontSize:11,color:payErr&&!billStatus?'var(--danger)':'var(--text-3)',marginBottom:5}}>
+                สถานะการชำระ <span style={{color:'var(--danger)'}}>*</span>
+              </div>
               <div style={{display:'flex',gap:6}}>
                 {[['paid','ชำระแล้ว'],['unpaid','ยังไม่ชำระ']].map(([k,l])=>(
-                  <button key={k} type="button" className={"chip"+(billStatus===k?" active":"")} onClick={()=>setBillStatus(k)}>{l}</button>
+                  <button key={k} type="button" className={"chip"+(billStatus===k?" active":"")}
+                    style={payErr&&!billStatus?{borderColor:'var(--danger)'}:undefined}
+                    onClick={()=>{ setBillStatus(k); setPayErr(false); }}>{l}</button>
                 ))}
               </div>
             </div>
@@ -1830,10 +1844,12 @@ function AddStudentDrawer({ onClose, onSaved }){
               </select>
             </div>
           )}
-          <div style={{fontSize:11.5,color:'var(--text-3)'}}>
+          <div style={{fontSize:11.5,color:payErr&&!billStatus?'var(--danger)':'var(--text-3)',fontWeight:payErr&&!billStatus?600:400}}>
             {billStatus==='paid'
               ? '✓ บันทึกเป็นรายได้ทันที และแสดงในรายงานการเงิน'
-              : '• ตั้งเป็นยอดค้างชำระของนักเรียน — จะเป็นรายได้เมื่อกดรับเงินในเมนูการเงิน'}
+              : billStatus==='unpaid'
+                ? '• ตั้งเป็นยอดค้างชำระของนักเรียน — จะเป็นรายได้เมื่อกดรับเงินในเมนูการเงิน'
+                : 'เลือกว่าผู้ปกครองชำระค่าคอร์สนี้แล้วหรือยัง — หรือเอาเครื่องหมายถูกด้านบนออกถ้าไม่ต้องการออกบิล'}
           </div>
         </div>
       )}
