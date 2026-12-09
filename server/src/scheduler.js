@@ -51,15 +51,20 @@ function addDays(now, n) {
   };
 }
 
+// Labels of the app's built-in default subjects. A school that never customised its
+// subjects has categories_json = NULL and its students carry these keys, so without
+// this a LINE message read "คอร์สpiano" instead of "คอร์สเปียโน".
+const DEFAULT_CAT_LABELS = { piano: 'เปียโน', guitar: 'กีตาร์', sing: 'ร้องเพลง', dance: 'เต้น', art: 'ศิลปะ' };
+
 // resolve a category KEY → human label from the school's categories_json (tolerant of
-// both [{key,label}] and {key:{label}} shapes); falls back to the raw key.
+// both [{key,label}] and {key:{label}} shapes); falls back to the default labels, then the raw key.
 function catLabeller(catsJson) {
-  let map = {};
+  let map = { ...DEFAULT_CAT_LABELS };
   try {
     const c = catsJson ? JSON.parse(catsJson) : null;
     if (Array.isArray(c)) c.forEach((x) => { if (x && (x.key || x.id)) map[x.key || x.id] = x.label || x.name || (x.key || x.id); });
     else if (c && typeof c === 'object') Object.entries(c).forEach(([k, v]) => { map[k] = (v && (v.label || v.name)) || k; });
-  } catch { map = {}; }
+  } catch { map = { ...DEFAULT_CAT_LABELS }; }
   return (key) => (key ? (map[key] || key) : '');
 }
 

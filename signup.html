@@ -63,13 +63,17 @@
           <div class="field">
             <label>ประเภทคลาสที่เปิดสอน</label>
             <select name="category">
+              <!-- values are the type keys the app uses; the server sets up starting
+                   subjects from them (server/src/subjectPresets.js) -->
               <option value="">— เลือก —</option>
-              <option>ดนตรี</option>
-              <option>เต้น</option>
-              <option>ศิลปะ</option>
-              <option>วิชาการ (ติวเตอร์)</option>
-              <option>หลายประเภท</option>
-              <option>อื่น ๆ</option>
+              <option value="music">ดนตรี</option>
+              <option value="performance">เต้น / การแสดง</option>
+              <option value="art">ศิลปะ / วาดรูป</option>
+              <option value="academic">วิชาการ / กวดวิชา</option>
+              <option value="language">ภาษา</option>
+              <option value="sports">กีฬา</option>
+              <option value="mixed">หลายประเภท</option>
+              <option value="other">อื่น ๆ</option>
             </select>
           </div>
           <div class="field">

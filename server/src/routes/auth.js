@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { sendEmail, tplWelcome, tplPasswordReset, emailEnabled } from '../email.js';
 import { notifyPlatformOwner } from '../line-push.js';
 import { authLimit } from '../rateLimit.js';
+import { schoolTypeKey, presetCategoriesJson } from '../subjectPresets.js';
 
 const r = Router();
 
@@ -20,7 +21,11 @@ r.post('/register', authLimit, wrap((req, res) => {
   // constraint and 500 (which also leaked the raw SQL error to the client).
   let slug = baseSlug;
   for (let n = 2; get('SELECT id FROM schools WHERE slug = ?', slug); n++) slug = `${baseSlug}-${n}`;
-  const sch = run('INSERT INTO schools (name, slug, category) VALUES (?, ?, ?)', school, slug, category || null);
+  // Store the type as the key Settings uses, and give the school starting subjects that
+  // fit it (a tutoring school shouldn't open the app to piano/guitar/singing).
+  const typeKey = schoolTypeKey(category);
+  const sch = run('INSERT INTO schools (name, slug, category, categories_json) VALUES (?, ?, ?, ?)',
+    school, slug, typeKey, presetCategoriesJson(typeKey));
   const schoolId = Number(sch.lastInsertRowid);
   // start 14-day free trial
   const trialEnd = new Date(Date.now() + 14 * 86400_000).toISOString();

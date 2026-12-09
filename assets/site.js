@@ -50,6 +50,14 @@ document.addEventListener("DOMContentLoaded", function () {
     if (opt) planSelect.value = plan;
   }
 
+  /* visible text of the chosen class-type option (its value is a type key) */
+  function categoryLabel(form, value) {
+    var sel = form.querySelector('select[name="category"]');
+    if (!sel || !value) return value || null;
+    var opt = [].find.call(sel.options, function (o) { return o.value === value; });
+    return opt ? opt.text : value;
+  }
+
   /* ---- wire every [data-lead] form ---- */
   document.querySelectorAll("form[data-lead]").forEach(function (form) {
     var isRegister = form.hasAttribute("data-register");
@@ -144,7 +152,9 @@ document.addEventListener("DOMContentLoaded", function () {
             },
             body: JSON.stringify({
               school: data.school, name: data.name, phone: data.phone,
-              email: data.email, category: data.category, size: data.size,
+              /* the select's value is a type key ("academic"); the lead list is read by
+                 people, so send the visible label ("วิชาการ / กวดวิชา") there */
+              email: data.email, category: categoryLabel(form, data.category), size: data.size,
               plan: data.plan, message: data.message, source: "signup"
             })
           }).catch(function () {});
