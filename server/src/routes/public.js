@@ -170,11 +170,13 @@ r.get('/student/:token', wrap((req, res) => {
   if (token.length < 8) throw bad('not found', 404);
   const s = get('SELECT * FROM students WHERE parent_token = ?', token);
   if (!s) throw bad('not found', 404);
-  const school = get('SELECT name, slug, contact_phone, logo_image, payment_qr_image, payso_link, slip_enabled FROM schools WHERE id = ?', s.school_id);
+  const school = get('SELECT name, slug, contact_phone, line_oa_url, logo_image, payment_qr_image, payso_link, slip_enabled FROM schools WHERE id = ?', s.school_id);
   res.json({
     school: school ? school.name : 'โรงเรียน',
     school_slug: (school && school.slug) || null,
     school_contact_phone: (school && school.contact_phone) || null,
+    // public LINE OA link (the school shares it anyway) → "แชทกับโรงเรียน" button in the portal
+    school_line_oa_url: (school && String(school.line_oa_url || '').toLowerCase().startsWith('https://') && school.line_oa_url) || null,
     school_logo: (school && school.logo_image) || null,
     payment_qr_image: (school && school.payment_qr_image) || null,
     payso_link: (school && school.payso_link) || null,
@@ -196,7 +198,7 @@ r.get('/family/:token', wrap((req, res) => {
   const anchor = get('SELECT * FROM students WHERE parent_token = ?', token);
   if (!anchor) throw bad('not found', 404);
 
-  const school = get('SELECT name, slug, contact_phone, logo_image, payment_qr_image, payso_link, slip_enabled FROM schools WHERE id = ?', anchor.school_id);
+  const school = get('SELECT name, slug, contact_phone, line_oa_url, logo_image, payment_qr_image, payso_link, slip_enabled FROM schools WHERE id = ?', anchor.school_id);
 
   let siblings = [anchor];
   if (anchor.line_user_id) {
@@ -215,6 +217,8 @@ r.get('/family/:token', wrap((req, res) => {
     school: school ? school.name : 'โรงเรียน',
     school_slug: (school && school.slug) || null,
     school_contact_phone: (school && school.contact_phone) || null,
+    // public LINE OA link (the school shares it anyway) → "แชทกับโรงเรียน" button in the portal
+    school_line_oa_url: (school && String(school.line_oa_url || '').toLowerCase().startsWith('https://') && school.line_oa_url) || null,
     school_logo: (school && school.logo_image) || null,
     payment_qr_image: (school && school.payment_qr_image) || null,
     payso_link: (school && school.payso_link) || null,

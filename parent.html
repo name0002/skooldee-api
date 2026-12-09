@@ -693,7 +693,20 @@
     }
     html += '</div>';
 
-    html += '<div class="foot">ข้อมูลจาก skooldee · อัปเดตอัตโนมัติ<br/>สอบถามเพิ่มเติมติดต่อทางโรงเรียนโดยตรง</div>';
+    /* ── CONTACT THE SCHOOL ── (phone + LINE OA, set by the owner in Settings) */
+    var cPhone = FAM ? (FAM.school_contact_phone || '') : '';
+    var cLine  = FAM ? (FAM.school_line_oa_url || '') : '';
+    if(cPhone || cLine){
+      html += '<div class="card">';
+      html += '<div class="card-title"><span class="icon">📞</span>ติดต่อ '+esc(d.school)+'</div>';
+      html += '<div style="display:flex;gap:8px;flex-wrap:wrap">';
+      if(cPhone) html += '<a href="tel:'+esc(cPhone.replace(/[^0-9+]/g,''))+'" style="flex:1 1 140px;text-align:center;padding:11px;border-radius:10px;'+
+        'border:1.5px solid var(--teal);color:var(--teal-dk);font-weight:700;font-size:14.5px;text-decoration:none">📞 โทร '+esc(cPhone)+'</a>';
+      if(cLine) html += '<a href="'+esc(cLine)+'" target="_blank" rel="noopener" style="flex:1 1 140px;text-align:center;padding:11px;border-radius:10px;'+
+        'background:#06C755;color:#fff;font-weight:700;font-size:14.5px;text-decoration:none">💬 แชท LINE โรงเรียน</a>';
+      html += '</div></div>';
+    }
+    html += '<div class="foot">ข้อมูลจาก skooldee · อัปเดตอัตโนมัติ'+((cPhone||cLine)?'':'<br/>สอบถามเพิ่มเติมติดต่อทางโรงเรียนโดยตรง')+'</div>';
     html += '</div>'; /* /wrap */
 
     screen(html);

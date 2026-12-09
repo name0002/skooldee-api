@@ -393,6 +393,7 @@ function SchoolSettingsSection({ showToast }){
     const s = DATA._schoolRaw || {};
     return {
       name: s.name || '',
+      contact_phone: s.contact_phone || '',
       category: s.category || '',
       near_limit_threshold: s.near_limit_threshold ?? DATA.NEAR_LIMIT ?? 2,
       no_show_deducts_session: !!s.no_show_deducts_session,
@@ -429,6 +430,7 @@ function SchoolSettingsSection({ showToast }){
         if(hs!=null && he!=null && he<=hs){ showToast('เวลาปิดต้องหลังเวลาเปิด','error'); setBusy(false); return; }
         await DATA.updateSchool({
           name: f.name.trim(),
+          contact_phone: (f.contact_phone||'').trim(),
           category: f.category || null,
           near_limit_threshold: Number(f.near_limit_threshold),
           no_show_deducts_session: !!f.no_show_deducts_session,
@@ -458,6 +460,14 @@ function SchoolSettingsSection({ showToast }){
           <div>
             <label style={{ display:'block', fontWeight:600, fontSize:13, marginBottom:6 }}>ชื่อโรงเรียน *</label>
             <input style={inp} value={f.name} onChange={e=>set('name',e.target.value)} placeholder="เช่น บ้านมาริ มิวสิค"/>
+          </div>
+          <div>
+            <label style={{ display:'block', fontWeight:600, fontSize:13, marginBottom:6 }}>เบอร์โทรติดต่อโรงเรียน</label>
+            <input style={inp} type="tel" inputMode="tel" maxLength={40} value={f.contact_phone}
+              onChange={e=>set('contact_phone',e.target.value)} placeholder="เช่น 081-234-5678"/>
+            <div style={{ fontSize:11.5, color:'var(--text-3)', marginTop:4 }}>
+              แสดงในพอร์ทัลผู้ปกครองเป็นปุ่ม "โทร" (ลิงก์ LINE OA ตั้งได้ที่ ตั้งค่า → LINE แจ้งเตือน)
+            </div>
           </div>
           <div>
             <label style={{ display:'block', fontWeight:600, fontSize:13, marginBottom:8 }}>ประเภทโรงเรียน</label>
