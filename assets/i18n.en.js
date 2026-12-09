@@ -110,6 +110,12 @@ window.I18N.en = Object.assign(window.I18N.en || {}, {
   'สร้างตารางเรียน': 'Create the schedule',
   'จองคาบเรียนประจำสัปดาห์': 'Book weekly classes',
   'เชื่อม LINE Official Account': 'Connect your LINE Official Account',
+  // schedule toolbar "More" menu (phones)
+  'เพิ่มเติม': 'More',
+  'แจ้งลาครู': 'Teacher leave',
+  'คำขอชดเชยจากผู้ปกครอง': 'Makeup requests from parents',
+  'อีเว้นท์ / วันหยุด': 'Events / holidays',
+  'เปิดจองออนไลน์': 'Online booking',
   // school types (sidebar subtitle under the school name)
   'ดนตรี': 'Music',
   'ศิลปะ / วาดรูป': 'Art / Drawing',

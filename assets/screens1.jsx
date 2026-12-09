@@ -358,6 +358,7 @@ function Schedule(){
   const [eventsOpen, setEventsOpen] = useState(false); // events & holidays manager
   const [sessionsOpen, setSessionsOpen] = useState(false); // self-service booking manager
   const [leaveOpen, setLeaveOpen] = useState(false); // teacher leave-request drawer
+  const [moreOpen, setMoreOpen] = useState(false); // phone: labelled menu for the toolbar actions
   const [makeupReqOpen, setMakeupReqOpen] = useState(()=> (DATA.MAKEUPS_PENDING||[]).length>0); // parent makeup-request panel
   const [pendingMakeups, setPendingMakeups] = useState(()=> (DATA.MAKEUPS_PENDING||[]).length);
   const refreshMakeupCount = async()=>{
@@ -547,11 +548,12 @@ function Schedule(){
             <div style={{ fontSize:12.5, color:"var(--text-3)" }}>{weekHint} · {t('{n} คาบเรียน',{n:items.length})}</div>
           </div>
         </div>
-        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+        <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
           <div className="seg-toggle" style={{ display:"flex", background:"var(--surface-2)", borderRadius:10, padding:3, gap:2 }}>
-            <button className={"btn btn-sm"+(viewMode==="day"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("day")} title={t("ดูตารางตามวัน")}><Icon n="calendar" size={14}/> <span className="hide-mobile">{t('ตามวัน')}</span></button>
-            <button className={"btn btn-sm"+(viewMode==="room"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("room")} title={t("ดูตารางตามห้องเรียน")}>🚪 <span className="hide-mobile">{t('ตามห้อง')}</span></button>
+            <button className={"btn btn-sm"+(viewMode==="day"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("day")} title={t("ดูตารางตามวัน")}><Icon n="calendar" size={14}/> {t('ตามวัน')}</button>
+            <button className={"btn btn-sm"+(viewMode==="room"?" btn-primary":" btn-ghost")} style={{ height:32, padding:"0 12px" }} onClick={()=>setViewMode("room")} title={t("ดูตารางตามห้องเรียน")}>🚪 {t('ตามห้อง')}</button>
           </div>
+          <span className="hide-mobile" style={{ display:"contents" }}>
           <button className="btn btn-ghost" onClick={()=>setLeaveOpen(true)} title={t("แจ้งลา / บันทึกการลาของครู")}>🌴 <span className="hide-mobile">{t('แจ้งลา')}</span></button>
           <button className="btn btn-ghost" onClick={()=>setMakeupOpen(true)} title={t("เพิ่มคาบเรียนชดเชยครั้งเดียว")}><Icon n="plus" size={16}/> {t('ชดเชย')}</button>
           {DATA._isLiveMode && (
@@ -564,6 +566,39 @@ function Schedule(){
           {DATA._isLiveMode && (planHas('booking')
             ? <button className="btn btn-ghost" onClick={()=>setSessionsOpen(true)} title={t("เปิดคลาสให้ผู้ปกครอง/นักเรียนจองออนไลน์เอง")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span></button>
             : <button className="btn btn-ghost" onClick={()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน'))} title={t("ฟีเจอร์ ACADEMY ขึ้นไป")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span> <span style={{ fontSize:9, fontWeight:800, color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'1px 6px', borderRadius:10, marginLeft:2 }}>ACADEMY</span></button>)}
+          </span>
+          {/* phone: the same actions as a labelled menu (hover tooltips don't exist on touch) */}
+          <div className="skd-only-mobile" style={{ position:"relative" }}>
+            <button className="btn btn-ghost" onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen}
+              style={{ position:"relative" }}>
+              ⋯ {t('เพิ่มเติม')}
+              {DATA._isLiveMode && pendingMakeups>0 && <span className="nav-badge" style={{ top:-6, right:-6 }}>{pendingMakeups}</span>}
+            </button>
+            {moreOpen && <>
+              <div onClick={()=>setMoreOpen(false)} style={{ position:"fixed", inset:0, zIndex:40 }}/>
+              <div role="menu" style={{ position:"absolute", top:"calc(100% + 6px)", right:0, zIndex:41, minWidth:220, maxWidth:"calc(100vw - 24px)",
+                background:"var(--surface)", border:"1px solid var(--border)", borderRadius:12,
+                boxShadow:"0 10px 30px rgba(0,0,0,.14)", padding:6, display:"flex", flexDirection:"column" }}>
+                {[
+                  { k:'leave', icon:'🌴', l:t('แจ้งลาครู'), go:()=>setLeaveOpen(true) },
+                  { k:'makeup', icon:'＋', l:t('เพิ่มคาบชดเชย'), go:()=>setMakeupOpen(true) },
+                  DATA._isLiveMode && { k:'req', icon:'🔄', l:t('คำขอชดเชยจากผู้ปกครอง'), badge:pendingMakeups, go:()=>setMakeupReqOpen(v=>!v) },
+                  { k:'events', icon:'🎉', l:t('อีเว้นท์ / วันหยุด'), go:()=>setEventsOpen(true) },
+                  DATA._isLiveMode && { k:'book', icon:'📅', l:t('เปิดจองออนไลน์'), go: planHas('booking')
+                      ? ()=>setSessionsOpen(true)
+                      : ()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน')) },
+                ].filter(Boolean).map(it=>(
+                  <button key={it.k} type="button" role="menuitem" className="btn btn-ghost"
+                    style={{ justifyContent:"flex-start", gap:10, width:"100%", border:0, height:42 }}
+                    onClick={()=>{ setMoreOpen(false); it.go(); }}>
+                    <span style={{ width:20, textAlign:"center" }}>{it.icon}</span>
+                    <span style={{ flex:1, textAlign:"left" }}>{it.l}</span>
+                    {it.badge>0 && <span className="badge" style={{ background:'#0ea5e9', color:'#fff' }}>{it.badge}</span>}
+                  </button>
+                ))}
+              </div>
+            </>}
+          </div>
           <button className="btn btn-primary" onClick={()=>setBooking({})}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>
         </div>
       </div>
