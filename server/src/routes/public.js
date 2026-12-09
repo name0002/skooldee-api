@@ -6,6 +6,8 @@ import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email
 import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
 import { planAllows } from '../plans.js';
 import { publicActionLimit } from '../rateLimit.js';
+import { absenceDays, setAbsence, teacherIdsOn } from '../absence.js';
+import { learnerRef } from '../util.js';
 
 const r = Router();
 
@@ -875,6 +877,78 @@ r.post('/book/cancel', publicActionLimit, wrap((req, res) => {
   }
 
   res.json({ ok: true });
+}));
+
+/**
+ * Parent-portal "แจ้งลา" (report an absence). Keyed by the child's own parent_token (each
+ * child in a family portal carries its own), so a token can only touch its own child.
+ * Same effect as the LINE reminder's "ลา" button (see absence.js), plus an admin alert.
+ *   GET  /api/public/absence/:token          → class days in the next 14 days
+ *   POST /api/public/absence { token, date, absent }
+ */
+function portalStudent(token) {
+  const t = String(token || '');
+  if (t.length < 8) throw bad('not found', 404);
+  const s = get("SELECT * FROM students WHERE parent_token = ? AND status != 'inactive'", t);
+  if (!s) throw bad('not found', 404);
+  return s;
+}
+function labelDays(school, days) {
+  const label = catLabeller(school || {});
+  return days.map((d) => ({
+    date: d.date,
+    day: DOW[(new Date(d.date + 'T00:00:00Z').getUTCDay() + 6) % 7] || '',
+    absent: d.absent,
+    classes: d.classes.map((c) => ({
+      start: hhmm(c.start_min), end: hhmm(c.end_min),
+      category: label(c.category) || null, teacher: c.teacher_name || null,
+    })),
+  }));
+}
+
+r.get('/absence/:token', wrap((req, res) => {
+  const s = portalStudent(req.params.token);
+  const school = get('SELECT categories_json FROM schools WHERE id = ?', s.school_id);
+  res.json({ days: labelDays(school, absenceDays(s.school_id, s.id)) });
+}));
+
+r.post('/absence', publicActionLimit, wrap((req, res) => {
+  const b = req.body || {};
+  const s = portalStudent(b.token);
+  let day;
+  try { day = setAbsence(s.school_id, s.id, String(b.date || ''), !!b.absent); }
+  catch (e) { throw bad(e.message || 'แจ้งลาไม่สำเร็จ'); }
+  const school = get('SELECT name, categories_json FROM schools WHERE id = ?', s.school_id);
+  const [shown] = labelDays(school, [day]);
+  res.json({ day: shown });
+  if (!day.changed) return;
+
+  // tell the teacher(s) and the school — never blocks the parent's response
+  const nm = learnerRef(s);
+  const when = `${shown.day} ${day.date}`;
+  const times = shown.classes.map((c) => `${c.start}–${c.end}${c.category ? ' ' + c.category : ''}`).join(', ');
+  const teacherText = day.absent
+    ? `🙏 ผู้ปกครองแจ้งลาล่วงหน้า: ${nm} จะไม่มาเรียนวันที่ ${day.date} ค่ะ`
+    : `✓ ผู้ปกครองยกเลิกการแจ้งลา: ${nm} จะมาเรียนวันที่ ${day.date} ตามปกติค่ะ`;
+  for (const tid of teacherIdsOn(s.school_id, s.id, day.date)) {
+    maybeNotifyTeacher(s.school_id, tid, 't_absent', teacherText).catch(() => {});
+  }
+  alertSchoolAdmins(s.school_id, {
+    subject: day.absent
+      ? `🙏 แจ้งลา: ${s.nickname || s.name} — ${when}`
+      : `✓ ยกเลิกการแจ้งลา: ${s.nickname || s.name} — ${when}`,
+    title: day.absent ? '🙏 ผู้ปกครองแจ้งลาผ่านพอร์ทัล' : '✓ ผู้ปกครองยกเลิกการแจ้งลา',
+    intro: day.absent
+      ? `ผู้ปกครองแจ้งว่า${nm}จะไม่มาเรียนในวันดังกล่าว (จำนวนคาบคงเหลือไม่เปลี่ยน)`
+      : `ผู้ปกครองยกเลิกการแจ้งลา — ${nm}จะมาเรียนตามปกติ`,
+    rows: [
+      ['นักเรียน', s.name],
+      ['วันที่', when],
+      ['คาบ', times || '-'],
+    ],
+    ctaLabel: 'เปิดหน้าภาพรวม →',
+    hint: 'การลาแสดงในการ์ด "ยืนยันการมาเรียน" หน้าภาพรวม และหน้าเช็คชื่อ',
+  }).catch(() => {});
 }));
 
 export default r;

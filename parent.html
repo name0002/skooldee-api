@@ -127,6 +127,21 @@
   /* ── misc ── */
   .goal-box{ background:var(--teal-soft); border-radius:10px; padding:11px 13px; font-size:13.5px; color:var(--teal-dk); line-height:1.6; }
   .empty{ color:var(--muted); font-size:13.5px; text-align:center; padding:16px 0; }
+  /* แจ้งลา (report an absence) */
+  .abs-btn{ display:block; width:100%; margin-top:8px; padding:10px; border-radius:10px; background:#fff;
+    border:1.5px solid var(--teal); color:var(--teal-dk); font-weight:700; font-size:14.5px; font-family:inherit; cursor:pointer; }
+  .abs-box{ margin-top:10px; }
+  .abs-hint{ font-size:12.5px; color:var(--muted); margin:2px 0 8px; }
+  .abs-row{ display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid #eef1f0; }
+  .abs-row:first-of-type{ border-top:0; }
+  .abs-when{ flex:1; min-width:0; }
+  .abs-when b{ display:block; font-size:14px; }
+  .abs-when span{ display:block; font-size:12.5px; color:var(--muted); }
+  .abs-act{ flex:0 0 auto; padding:7px 12px; border-radius:9px; font-size:13px; font-weight:700; font-family:inherit; cursor:pointer;
+    border:1.5px solid #d97706; background:#fff; color:#b45309; }
+  .abs-act.undo{ border-color:#cbd5d3; color:var(--muted); }
+  .abs-tag{ display:inline-block; margin-top:3px; padding:2px 8px; border-radius:99px; background:#fdf0d5; color:#b45309; font-size:12px; font-weight:700; }
+  .abs-act[disabled]{ opacity:.5; cursor:default; }
   .foot{ text-align:center; color:var(--muted); font-size:11.5px; margin-top:22px; line-height:1.8; }
   .center-screen{ min-height:90vh; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); }
   .center-screen .big{ font-size:48px; margin-bottom:12px; }
@@ -274,6 +289,54 @@
   };
 
   /* print / download a paid receipt as PDF via browser print dialog */
+  /* ── แจ้งลา: list class days in the next 14 days; report / undo an absence ──
+     Same effect as the "ลา" button in the LINE reminder (the school sees it on the
+     dashboard + check-in screen; the teacher and admins are alerted). */
+  var ABS_DAYS = null, ABS_TOKEN = null;
+  function absDateLabel(day, iso){
+    var p = iso.split('-');
+    return day+' '+Number(p[2])+' '+THMON_SHORT[Number(p[1])-1];
+  }
+  function renderAbsence(msg){
+    var box = document.getElementById('abs-box'); if(!box) return;
+    if(ABS_DAYS === null){ box.innerHTML = '<div class="empty">กำลังโหลด…</div>'; return; }
+    var h = '<div class="abs-hint">เลือกวันที่จะไม่มาเรียน (ภายใน 14 วัน แจ้งได้ถึงก่อนคาบเริ่ม) — โรงเรียนและครูจะได้รับแจ้ง จำนวนคาบคงเหลือไม่เปลี่ยน</div>';
+    if(msg) h += '<div class="abs-hint" style="color:#c0392b;font-weight:600">'+esc(msg)+'</div>';
+    if(!ABS_DAYS.length) h += '<div class="empty">— ไม่มีคาบเรียนใน 14 วันข้างหน้า —</div>';
+    h += ABS_DAYS.map(function(d){
+      var times = d.classes.map(function(c){ return c.start+'–'+c.end+' น.'+(c.category?' · '+c.category:''); }).join(', ');
+      return '<div class="abs-row"><div class="abs-when"><b>'+esc(absDateLabel(d.day, d.date))+'</b>'+
+        '<span>'+esc(times)+'</span>'+(d.absent?'<span class="abs-tag">แจ้งลาแล้ว</span>':'')+'</div>'+
+        (d.absent
+          ? '<button type="button" class="abs-act undo" onclick="submitAbsence(\''+d.date+'\',false)">ยกเลิกการลา</button>'
+          : '<button type="button" class="abs-act" onclick="submitAbsence(\''+d.date+'\',true)">แจ้งลา</button>')+
+        '</div>';
+    }).join('');
+    box.innerHTML = h;
+  }
+  window.toggleAbsence = function(childToken){
+    var box = document.getElementById('abs-box'); if(!box) return;
+    if(!box.hidden){ box.hidden = true; return; }
+    box.hidden = false; ABS_TOKEN = childToken; ABS_DAYS = null; renderAbsence();
+    fetch(API_BASE+'/api/public/absence/'+encodeURIComponent(childToken))
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||'โหลดไม่สำเร็จ'); return j; }); })
+      .then(function(j){ ABS_DAYS = j.days || []; renderAbsence(); })
+      .catch(function(e){ ABS_DAYS = []; renderAbsence(e.message || 'โหลดไม่สำเร็จ ลองใหม่อีกครั้ง'); });
+  };
+  window.submitAbsence = function(date, absent){
+    var d = (ABS_DAYS||[]).filter(function(x){ return x.date===date; })[0]; if(!d) return;
+    var q = absent
+      ? 'แจ้งลาวัน'+absDateLabel(d.day, d.date)+'?\n\nโรงเรียนและครูจะได้รับแจ้ง (จำนวนคาบคงเหลือไม่เปลี่ยน)'
+      : 'ยกเลิกการลาวัน'+absDateLabel(d.day, d.date)+'? (จะมาเรียนตามปกติ)';
+    if(!confirm(q)) return;
+    [].forEach.call(document.querySelectorAll('.abs-act'), function(b){ b.disabled = true; });
+    fetch(API_BASE+'/api/public/absence', { method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({ token: ABS_TOKEN, date: date, absent: absent }) })
+      .then(function(r){ return r.json().then(function(j){ if(!r.ok) throw new Error(j.error||'ไม่สำเร็จ'); return j; }); })
+      .then(function(j){ ABS_DAYS = ABS_DAYS.map(function(x){ return x.date===date ? j.day : x; }); renderAbsence(); })
+      .catch(function(e){ renderAbsence(e.message || 'ไม่สำเร็จ ลองใหม่อีกครั้ง'); });
+  };
+
   window.printParentReceipt = function(invId){
     var fam = FAM; if(!fam) return;
     var d = childView(FAM_IDX); if(!d) return;
@@ -602,6 +665,8 @@
     html += '<a href="book.html?token='+encodeURIComponent(childToken)+'" '+
       'style="display:block;text-align:center;margin-top:12px;padding:11px;background:var(--teal);color:#fff;'+
       'border-radius:10px;font-weight:700;font-size:14.5px;text-decoration:none">📅 จองคลาสเพิ่ม / เรียนชดเชย</a>';
+    html += '<button type="button" class="abs-btn" onclick="toggleAbsence(\''+esc(childToken)+'\')">🙏 แจ้งลา</button>';
+    html += '<div class="abs-box" id="abs-box" hidden></div>';
     html += '</div>';
 
     /* ── HOMEWORK ── */
