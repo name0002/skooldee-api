@@ -251,6 +251,59 @@ function useInpStyle(){
 }
 
 /* ── Logo upload card (used inside SchoolSettingsSection) ── */
+// School URL name (schools.slug) — appears in every link the school shares
+// (/<slug>/join, /<slug>/renew, booking, LINE menu). Renaming keeps the old name as an
+// alias on the server, so links already sent keep opening this school.
+// Same format rule as server/src/util.js slugProblem (reserved words are checked there).
+function skdSlugProblem(v){
+  if(!v) return 'กรุณากรอก URL โรงเรียน';
+  if(v.length<3 || v.length>40) return 'ต้องยาว 3–40 ตัวอักษร';
+  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(v)) return 'ใช้ได้เฉพาะ a-z, 0-9 และขีด (-) ระหว่างคำ';
+  return null;
+}
+function SchoolSlugCard({ showToast }){
+  const cur = (DATA._schoolRaw && DATA._schoolRaw.slug) || '';
+  const [v, setV] = useState(cur);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const inp = useInpStyle();
+  const next = v.trim().toLowerCase();
+  const changed = next !== cur.toLowerCase();
+  const localErr = changed ? skdSlugProblem(next) : null;
+  const joinUrl = `skooldee.com/${changed && !localErr ? next : cur}/join`;
+  const save = async()=>{
+    if(!changed || localErr) return;
+    if(!confirm(`เปลี่ยน URL เป็น "${next}"?\n\nลิงก์เดิม (${cur}) ที่ส่งไปแล้วจะยังเปิดได้ แต่ลิงก์ใหม่ที่ระบบสร้างจะใช้ชื่อใหม่`)) return;
+    setBusy(true); setErr('');
+    try{
+      await DATA.updateSchool({ slug: next });
+      setV(next);
+      showToast('เปลี่ยน URL โรงเรียนแล้ว');
+    }catch(e){
+      setErr((e && e.message) || 'บันทึกไม่สำเร็จ');
+    }
+    setBusy(false);
+  };
+  const shownErr = localErr || err;
+  return (
+    <SettingsCard title="URL โรงเรียน" sub="ชื่อที่อยู่ในลิงก์สมัครเรียน / ต่อคอร์ส / จองคลาส ที่ส่งให้ผู้ปกครอง">
+      <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
+        <span style={{ fontFamily:'monospace', fontSize:13, color:'var(--text-3)' }}>skooldee.com/</span>
+        <input value={v} maxLength={40} spellCheck={false} autoCapitalize="none"
+          onChange={e=>{ setV(e.target.value.toLowerCase().replace(/\s+/g,'-')); setErr(''); }}
+          style={{ ...inp, flex:'1 1 160px', width:'auto', fontFamily:'monospace', fontSize:13,
+                   borderColor: shownErr ? 'var(--danger)' : undefined }}/>
+        <button type="button" className="btn btn-primary" onClick={save} disabled={busy||!changed||!!localErr}>
+          {busy ? 'กำลังบันทึก…' : 'เปลี่ยน URL'}
+        </button>
+      </div>
+      <div style={{ fontSize:11.5, marginTop:6, color: shownErr ? 'var(--danger)' : 'var(--text-3)' }}>
+        {shownErr || <>ลิงก์สมัครเรียน: <span style={{ fontFamily:'monospace' }}>{joinUrl}</span> · ลิงก์เก่าที่เคยส่งไปยังใช้ได้เสมอ</>}
+      </div>
+    </SettingsCard>
+  );
+}
+
 function LogoUploadCard({ showToast }){
   useDataVersion();
   const [logoImg, setLogoImg] = useState(()=> DATA._schoolRaw ? (DATA._schoolRaw.logo_image||null) : null);
@@ -489,17 +542,7 @@ function SchoolSettingsSection({ showToast }){
 
       <LogoUploadCard showToast={showToast}/>
 
-      {/* School slug (read-only) */}
-      {DATA._schoolRaw && DATA._schoolRaw.slug && (
-        <SettingsCard title="URL โรงเรียน" sub="ไม่สามารถเปลี่ยนได้หลังสมัคร">
-          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
-            <div style={{ ...inp, width:'auto', flex:1, background:'var(--surface-2)',
-                          color:'var(--text-3)', userSelect:'all', fontFamily:'monospace', fontSize:13 }}>
-              skooldee.com/{DATA._schoolRaw.slug}
-            </div>
-          </div>
-        </SettingsCard>
-      )}
+      {DATA._schoolRaw && DATA._schoolRaw.slug && <SchoolSlugCard showToast={showToast}/>}
 
       <div style={{ display:'flex', justifyContent:'flex-end' }}>
         <button type="submit" className="btn btn-primary" disabled={busy}

@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { get, run } from '../db.js';
-import { wrap, bad } from '../util.js';
+import { get, run, schoolIdBySlug } from '../db.js';
+import { wrap, bad, normaliseSlug, slugProblem } from '../util.js';
 import { requireRole } from '../auth.js';
 import { effectivePlan } from '../plans.js';
 
@@ -93,6 +93,21 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
   }
   if (hours_start !== undefined) { sets.push('hours_start = ?'); vals.push(Math.max(0, Math.min(1439, parseInt(hours_start) || 600))); }
   if (hours_end !== undefined) { sets.push('hours_end = ?'); vals.push(Math.max(0, Math.min(1440, parseInt(hours_end) || 1200))); }
+  // School URL name. The old one is kept as an alias so links already shared keep working;
+  // renaming back to a retired name of this same school simply reclaims it.
+  let slugChange = null;
+  if (req.body.slug !== undefined) {
+    const next = normaliseSlug(req.body.slug);
+    const cur = get('SELECT slug FROM schools WHERE id = ?', req.schoolId);
+    if (!cur || normaliseSlug(cur.slug) !== next) {
+      const problem = slugProblem(next);
+      if (problem) throw bad(problem);
+      const owner = schoolIdBySlug(next);
+      if (owner && owner !== req.schoolId) throw bad('URL นี้มีโรงเรียนอื่นใช้แล้ว — ลองชื่ออื่น', 409);
+      slugChange = { from: cur && cur.slug, to: next };
+      sets.push('slug = ?'); vals.push(next);
+    }
+  }
   if (req.body.contact_phone !== undefined) {
     const ph = String(req.body.contact_phone || '').trim().slice(0, 40);
     sets.push('contact_phone = ?'); vals.push(ph || null);
@@ -185,6 +200,12 @@ r.patch('/', requireRole('owner', 'admin'), wrap((req, res) => {
   }
   if (!sets.length) throw bad('no fields to update');
   run(`UPDATE schools SET ${sets.join(', ')} WHERE id = ?`, ...vals, req.schoolId);
+  if (slugChange) {
+    // the new name is live again if it was one of ours; the old one becomes an alias
+    run('DELETE FROM school_slug_aliases WHERE slug = ? AND school_id = ?', slugChange.to, req.schoolId);
+    const old = slugChange.from && String(slugChange.from).trim().toLowerCase();
+    if (old) run('INSERT OR IGNORE INTO school_slug_aliases (slug, school_id) VALUES (?, ?)', old, req.schoolId);
+  }
   const s = get('SELECT id, name, slug, category, near_limit_threshold, categories_json, line_token, line_secret, notify_prefs, name_display, hours_start, hours_end, contact_phone, line_oa_url, liff_id, rooms_json, assessment_criteria_json, show_assessments_to_parents, show_course_no_to_parents, course_expiry_enabled, invite_message_template, homework_message_template, homework_templates_json, line_welcome_enabled, line_welcome_message, payment_qr_image, payso_link, slip_enabled, goals_json, logo_image, plan, plan_expires, booking_cancel_cutoff_min, no_show_deducts_session FROM schools WHERE id = ?', req.schoolId);
   const { line_token: lt, line_secret: ls, notify_prefs: np, rooms_json: rj, show_assessments_to_parents: sap, show_course_no_to_parents: scp, slip_enabled: se, goals_json: gj, no_show_deducts_session: nsd, ...safe } = s;
   let prefs = {};

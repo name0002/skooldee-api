@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { all, get, run, newStudentLinkCode } from '../db.js';
+import { all, get, run, newStudentLinkCode, schoolIdBySlug } from '../db.js';
 import { wrap, bad, hhmm, minutesUntilBkk, todayBkk } from '../util.js';
 import { tplNewEnrollment, emailSchoolAdmins, alertSchoolAdmins } from '../email.js';
 import { maybeNotifyTeacher, pushToParent, notifySchoolAdmins } from '../line-push.js';
@@ -337,7 +337,7 @@ r.get('/school/:slug', wrap((req, res) => {
   const slug = String(req.params.slug || '').trim().toLowerCase();
   if (!slug) throw bad('not found', 404);
   const school = get(
-    'SELECT id, name, slug, category, categories_json, logo_image, contact_phone, line_oa_url FROM schools WHERE LOWER(slug) = ?', slug);
+    'SELECT id, name, slug, category, categories_json, logo_image, contact_phone, line_oa_url FROM schools WHERE id = ?', schoolIdBySlug(slug));
   if (!school) throw bad('not found', 404);
   const packages = all(
     `SELECT name, sessions, duration_min, price FROM packages
@@ -380,7 +380,7 @@ r.get('/school/:slug', wrap((req, res) => {
 r.post('/enroll', publicActionLimit, wrap((req, res) => {
   const { slug, student_name, parent_name, phone, line_id, category, note } = req.body || {};
   if (!slug) throw bad('missing slug');
-  const school = get('SELECT id, name, category, categories_json FROM schools WHERE LOWER(slug) = ?', String(slug).toLowerCase().trim());
+  const school = get('SELECT id, name, category, categories_json FROM schools WHERE id = ?', schoolIdBySlug(slug));
   if (!school) throw bad('ไม่พบโรงเรียน', 404);
   const sName = String(student_name || '').trim().slice(0, 100);
   if (!sName) throw bad('กรุณากรอกชื่อนักเรียน');
@@ -475,7 +475,7 @@ function resolveBooker(token, slug) {
     return { school, student };
   }
   if (slug) {
-    const school = get('SELECT id, name, slug, logo_image, contact_phone, plan, plan_expires FROM schools WHERE LOWER(slug) = ?', String(slug).toLowerCase().trim());
+    const school = get('SELECT id, name, slug, logo_image, contact_phone, plan, plan_expires FROM schools WHERE id = ?', schoolIdBySlug(slug));
     if (!school) throw bad('not found', 404);
     return { school, student: null };
   }
@@ -797,7 +797,7 @@ r.get('/book/mine', publicActionLimit, wrap((req, res) => {
     if (!student) throw bad('not found', 404);
     schoolId = student.school_id; where = 'b.student_id = ?'; param = student.id;
   } else if (slug && phone) {
-    const school = get('SELECT id FROM schools WHERE LOWER(slug) = ?', slug.toLowerCase().trim());
+    const school = get('SELECT id FROM schools WHERE id = ?', schoolIdBySlug(slug));
     if (!school) throw bad('not found', 404);
     schoolId = school.id; where = "b.student_id IS NULL AND b.booker_phone = ?"; param = phone;
   } else {

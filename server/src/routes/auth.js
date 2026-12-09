@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { get, run } from '../db.js';
+import { get, run, schoolIdBySlug } from '../db.js';
 import { hashPassword, verifyPassword, signToken, requireAuth, resolvePerms, isPlatformAdmin } from '../auth.js';
-import { wrap, required, bad } from '../util.js';
+import { wrap, required, bad, isReservedSlug } from '../util.js';
 import crypto from 'node:crypto';
 import { sendEmail, tplWelcome, tplPasswordReset, emailEnabled } from '../email.js';
 import { notifyPlatformOwner } from '../line-push.js';
@@ -16,11 +16,13 @@ r.post('/register', authLimit, wrap((req, res) => {
   if (String(password).length < 6) throw bad('password must be at least 6 characters');
   if (get('SELECT id FROM users WHERE email = ?', email)) throw bad('email already registered', 409);
 
-  const baseSlug = String(school).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `school-${Date.now()}`;
+  let baseSlug = String(school).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40).replace(/-$/, '');
+  if (baseSlug.length < 3 || isReservedSlug(baseSlug)) baseSlug = `school-${Date.now()}`;
   // slug is UNIQUE — append -2, -3, … so two schools with the same name don't hit the
   // constraint and 500 (which also leaked the raw SQL error to the client).
   let slug = baseSlug;
-  for (let n = 2; get('SELECT id FROM schools WHERE slug = ?', slug); n++) slug = `${baseSlug}-${n}`;
+  // also skip retired names (school_slug_aliases): those still point at their old school
+  for (let n = 2; schoolIdBySlug(slug); n++) slug = `${baseSlug}-${n}`;
   // Store the type as the key Settings uses, and give the school starting subjects that
   // fit it (a tutoring school shouldn't open the app to piano/guitar/singing).
   const typeKey = schoolTypeKey(category);

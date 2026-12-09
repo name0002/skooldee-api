@@ -176,3 +176,25 @@ export function recipientWords(type, name, age, honorific) {
     }
   }
 }
+
+// School URL names (schools.slug). Shared links are /<slug>/join and /<slug>/renew, so a
+// slug must not shadow a site page or path, and must be easy to type on a phone.
+const RESERVED_SLUGS = new Set([
+  '404', 'about', 'admin', 'api', 'app', 'assets', 'book', 'contact', 'demo', 'enroll', 'favicon',
+  'functions', 'help', 'index', 'join', 'link', 'login', 'logout', 'manifest', 'parent', 'pricing',
+  'privacy', 'register', 'renew', 'robots', 'screenshots', 'scripts', 'server', 'settings', 'signup',
+  'sitemap', 'skooldee', 'static', 'support', 'sw', 'teacher', 'terms', 'www',
+]);
+export function normaliseSlug(raw) {
+  return String(raw || '').trim().toLowerCase();
+}
+// Thai message explaining what's wrong with a slug, or null when it's fine (format only;
+// uniqueness is checked by the caller against schools + school_slug_aliases).
+export function slugProblem(slug) {
+  if (!slug) return 'กรุณากรอก URL โรงเรียน';
+  if (slug.length < 3 || slug.length > 40) return 'URL โรงเรียนต้องยาว 3–40 ตัวอักษร';
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return 'ใช้ได้เฉพาะ a-z, 0-9 และขีด (-) ระหว่างคำ';
+  if (RESERVED_SLUGS.has(slug)) return 'ชื่อนี้ระบบใช้อยู่แล้ว — ลองชื่ออื่น';
+  return null;
+}
+export function isReservedSlug(slug) { return RESERVED_SLUGS.has(slug); }

@@ -23,6 +23,16 @@ export const all = (sql, ...params) => db.prepare(sql).all(...params);
 // look-alikes (0/O, 1/I/L). Must be unique per school: the webhook links the parent
 // to the FIRST student matching the code, so a duplicate would link a parent to
 // someone else's child. The "MARI-" prefix is what the webhook keys on; keep it.
+// Resolve a school URL name (current slug or a retired one) to the school id.
+export function schoolIdBySlug(slug) {
+  const v = String(slug || '').trim().toLowerCase();
+  if (!v) return null;
+  const cur = get('SELECT id FROM schools WHERE LOWER(slug) = ?', v);
+  if (cur) return cur.id;
+  const old = get('SELECT school_id FROM school_slug_aliases WHERE slug = ?', v);
+  return old ? old.school_id : null;
+}
+
 const LINK_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export function newStudentLinkCode(schoolId) {
   for (;;) {
@@ -406,6 +416,13 @@ CREATE TABLE IF NOT EXISTS makeup_requests (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_makeup_requests_school ON makeup_requests(school_id, status);
+-- Old school URL names. When an owner renames the slug, the previous one lands here so
+-- links already shared (/<slug>/join, /renew, booking, the LINE menu) still resolve.
+CREATE TABLE IF NOT EXISTS school_slug_aliases (
+  slug TEXT PRIMARY KEY,
+  school_id INTEGER NOT NULL REFERENCES schools(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `;
 
 export function initSchema() {
