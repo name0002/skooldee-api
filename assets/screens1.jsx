@@ -568,7 +568,7 @@ function Schedule(){
             : <button className="btn btn-ghost" onClick={()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน'))} title={t("ฟีเจอร์ ACADEMY ขึ้นไป")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span> <span style={{ fontSize:9, fontWeight:800, color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'1px 6px', borderRadius:10, marginLeft:2 }}>ACADEMY</span></button>)}
           </span>
           {/* phone: the same actions as a labelled menu (hover tooltips don't exist on touch) */}
-          <div className="skd-only-mobile" style={{ position:"relative" }}>
+          <div className="only-mobile" style={{ position:"relative" }}>
             <button className="btn btn-ghost" onClick={()=>setMoreOpen(v=>!v)} aria-expanded={moreOpen}
               style={{ position:"relative" }}>
               ⋯ {t('เพิ่มเติม')}
