@@ -995,7 +995,7 @@ function MakeupDrawer({ onClose, onSave }){
       </div>
       <div style={{display:"flex",gap:12}}>
         <div className="field" style={{flex:1}}><label>{t('วันที่')}</label>
-          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/><DateHint value={date}/>
         </div>
         <div className="field" style={{flex:1}}><label>{t('เวลาเริ่ม')}</label>
           <select value={startTime} onChange={e=>setStart(e.target.value)}>
@@ -1082,11 +1082,11 @@ function EventsDrawer({ onClose, showToast }){
       </div>
       <div style={{display:"flex",gap:12}}>
         <div className="field" style={{flex:1}}><label>{multi?t('วันเริ่ม'):t('วันที่')}</label>
-          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/><DateHint value={date}/>
         </div>
         {multi && (
           <div className="field" style={{flex:1}}><label>{t('วันสิ้นสุด')}</label>
-            <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/>
+            <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/><DateHint value={endDate}/>
           </div>
         )}
       </div>
@@ -1199,11 +1199,11 @@ function LeaveRequestDrawer({ onClose, showToast }){
 
       <div style={{display:"flex",gap:12}}>
         <div className="field" style={{flex:1}}><label>{multi?t('วันเริ่มลา'):t('วันที่ลา')}</label>
-          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/><DateHint value={date}/>
         </div>
         {multi && (
           <div className="field" style={{flex:1}}><label>{t('ถึงวันที่')}</label>
-            <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/>
+            <input type="date" value={endDate} min={date} onChange={e=>setEnd(e.target.value)}/><DateHint value={endDate}/>
           </div>
         )}
       </div>
@@ -1421,7 +1421,7 @@ function SessionCreateForm({ onCreated, onErr }){
       </div>
       <div style={{display:"flex",gap:12}}>
         <div className="field" style={{flex:1}}><label>{t('วันที่')}</label>
-          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/>
+          <input type="date" value={date} onChange={e=>setDate(e.target.value)}/><DateHint value={date}/>
         </div>
         <div className="field" style={{flex:1}}><label>{t('เวลาเริ่ม')}</label>
           <select value={startTime} onChange={e=>setStart(e.target.value)}>

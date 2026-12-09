@@ -211,10 +211,17 @@ function Attendance(){
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:6 }}>
           <button className="icon-btn" onClick={()=>shiftDate(-1)} title="วันก่อนหน้า"><Icon n="chevL" size={17}/></button>
-          <input type="date" value={selDate} max={todayKey}
-            onChange={e=>{ if(e.target.value && e.target.value<=todayKey) setSelDate(e.target.value); }}
-            style={{ border:"1.5px solid var(--border)", borderRadius:9, padding:"6px 10px", fontSize:13,
-              background:"var(--surface)", color:"var(--text)", cursor:"pointer", outline:"none" }}/>
+          {/* Thai date on the face; the device's own picker (invisible, on top) still opens on tap.
+              Its text would follow the device locale (12/07/2026 on an English-US device). */}
+          <label title="เลือกวันที่" style={{ position:"relative", display:"inline-flex", alignItems:"center", gap:6,
+              border:"1.5px solid var(--border)", borderRadius:9, padding:"6px 10px", fontSize:13,
+              background:"var(--surface)", color:"var(--text)", cursor:"pointer", whiteSpace:"nowrap" }}>
+            <Icon n="calendar" size={14}/>{skdDateLabel(selDate)}
+            <input type="date" value={selDate} max={todayKey} aria-label="เลือกวันที่"
+              onClick={e=>{ try{ e.currentTarget.showPicker(); }catch(_){} }}
+              onChange={e=>{ if(e.target.value && e.target.value<=todayKey) setSelDate(e.target.value); }}
+              style={{ position:"absolute", inset:0, width:"100%", height:"100%", opacity:0, cursor:"pointer", border:0, padding:0 }}/>
+          </label>
           <button className="icon-btn" onClick={()=>shiftDate(1)} disabled={isToday} title="วันถัดไป"><Icon n="chevron" size={17}/></button>
           <button className="btn btn-ghost" onClick={()=>{
             const statusMap = { present:'เข้าเรียน', absent:'ขาด', leave:'ลา (แจ้งล่วงหน้า)' };

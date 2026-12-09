@@ -428,7 +428,7 @@ function HomeworkAssign({ onClose, onSaved, presetSids, preset }){
             <input value={title} onChange={e=>setTitle(e.target.value)} placeholder="เช่น ฝึกสเกล C เมเจอร์"/>
           </div>
           <div className="field"><label>รายละเอียด</label><textarea rows={3} value={detail} onChange={e=>setDetail(e.target.value)} placeholder="คำอธิบายเพิ่มเติม / สิ่งที่ต้องฝึก"></textarea></div>
-          <div className="field"><label>กำหนดส่ง</label><input type="date" value={due} onChange={e=>setDue(e.target.value)}/></div>
+          <div className="field"><label>กำหนดส่ง</label><input type="date" value={due} onChange={e=>setDue(e.target.value)}/><DateHint value={due}/></div>
           <label style={{ display:"flex", alignItems:"center", gap:10, fontSize:14, cursor:"pointer", padding:"4px 0" }}>
             <input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)} style={{ width:18, height:18, accentColor:"#06c755" }}/>
             แจ้งผู้ปกครองผ่าน LINE ทันทีหลังบันทึก

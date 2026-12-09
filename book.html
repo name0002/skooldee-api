@@ -299,6 +299,16 @@ function studentBlock(d){
     + reqHtml;
 }
 
+/* Thai date under the makeup date box: the native picker's text follows the device
+   locale (an English-US phone shows 12/07/2026 for 7 Dec). */
+var MK_TH_MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+var MK_TH_DOW=['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์','เสาร์'];
+function mkDateHint(v){
+  var el=document.getElementById('mk-date-hint'); if(!el) return;
+  var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v||''); if(!m){ el.textContent=''; return; }
+  var dow=new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).getUTCDay();
+  el.textContent='วัน'+MK_TH_DOW[dow]+'ที่ '+(+m[3])+' '+MK_TH_MON[+m[2]-1]+' '+(+m[1]+543);
+}
 function openMakeupForm(){
   var d = DATA || {};
   var subjOpts = (d.subjects||[]).map(function(s){ return '<option value="'+esc(s.key||'')+'">'+esc(s.label)+'</option>'; }).join('');
@@ -306,7 +316,8 @@ function openMakeupForm(){
   if(!wrap) return;
   wrap.innerHTML = '<div class="pf-inline mk-form">'
     + (subjOpts ? '<label>วิชา</label><select id="mk-subj">'+subjOpts+'</select>' : '')
-    + '<label>วันที่ต้องการเรียนชดเชย</label><input id="mk-date" type="date" min="'+todayStr()+'"/>'
+    + '<label>วันที่ต้องการเรียนชดเชย</label><input id="mk-date" type="date" min="'+todayStr()+'" oninput="mkDateHint(this.value)"/>'
+    + '<div id="mk-date-hint" style="font-size:12.5px;color:#6b7c79;margin-top:-4px;margin-bottom:6px"></div>'
     + '<div style="display:flex;gap:10px">'
     +   '<div style="flex:1"><label>เวลาเริ่ม</label><input id="mk-start" type="time"/></div>'
     +   '<div style="flex:1"><label>ถึงเวลา</label><input id="mk-end" type="time"/></div>'

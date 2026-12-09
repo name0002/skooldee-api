@@ -882,7 +882,7 @@ function StudentDrawer({ s, onClose }){
                   {DATA.COURSE_EXPIRY_ENABLED && (
                     <div style={{flex:'1 1 100%'}}>
                       <div style={{fontSize:11,color:'var(--text-3)',marginBottom:3}}>วันหมดอายุคอร์ส (ไม่บังคับ)</div>
-                      <input type="date" value={e.expires||''} onChange={ev=>setEE(i,{expires:ev.target.value})}/>
+                      <input type="date" value={e.expires||''} onChange={ev=>setEE(i,{expires:ev.target.value})}/><DateHint value={e.expires||''}/>
                     </div>
                   )}
                 </div>
@@ -1451,7 +1451,7 @@ function AssessModal({ student, onClose, onDone }){
 
           <div className="field"><label>วันที่ประเมิน</label>
             <input type="date" value={date} onChange={e=>setDate(e.target.value)}
-              style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--border)", fontSize:14, boxSizing:"border-box" }}/>
+              style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--border)", fontSize:14, boxSizing:"border-box" }}/><DateHint value={date}/>
           </div>
           <div className="field"><label>บันทึกเพิ่มเติม <span style={{ fontSize:11, color:"var(--text-3)" }}>ไม่บังคับ</span></label>
             <textarea rows={2} value={note} onChange={e=>setNote(e.target.value)} placeholder="เช่น เล่นเพลงใหม่ได้ดี ฝึกมือซ้ายเพิ่ม"
@@ -1796,7 +1796,7 @@ function AddStudentDrawer({ onClose, onSaved }){
               {expiryOn && (
                 <div style={{flex:'1 1 100%'}}>
                   <div style={{fontSize:11,color:'var(--text-3)',marginBottom:3}}>วันหมดอายุคอร์ส (ไม่บังคับ)</div>
-                  <input type="date" value={e.expires||''} onChange={ev=>setEnroll(i,{expires:ev.target.value})}/>
+                  <input type="date" value={e.expires||''} onChange={ev=>setEnroll(i,{expires:ev.target.value})}/><DateHint value={e.expires||''}/>
                 </div>
               )}
             </div>
@@ -2334,7 +2334,7 @@ function EvaluateModal({ teacher, onClose, onDone }){
 
               <div className="field"><label>วันที่ประเมิน</label>
                 <input type="date" value={date} onChange={e=>setDate(e.target.value)}
-                  style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--border)", fontSize:14, boxSizing:"border-box" }}/>
+                  style={{ width:"100%", padding:"9px 12px", borderRadius:8, border:"1.5px solid var(--border)", fontSize:14, boxSizing:"border-box" }}/><DateHint value={date}/>
               </div>
               <div className="field"><label>ความเห็นเพิ่มเติม <span style={{ fontSize:11, color:"var(--text-3)" }}>ไม่บังคับ</span></label>
                 <textarea rows={2} value={comments} onChange={e=>setComments(e.target.value)} placeholder="เช่น สอนดี ตรงเวลา ควรพัฒนาการสื่อสารกับผู้ปกครอง"

@@ -35,6 +35,27 @@ const ICONS = {
   globe:   <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></>,
   settings:<><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></>,
 };
+/* Date display for <input type="date">. The native picker's text follows the DEVICE
+ * locale (an English-US device shows 12/07/2026 for 7 Dec), and a page can't change it,
+ * so every date box gets the chosen day spelled out: "พ. 10 ธ.ค. 2569" (or English). */
+const SKD_TH_MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const SKD_TH_DOW = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
+const SKD_EN_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const SKD_EN_DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function skdDateLabel(iso){
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||''));
+  if(!m) return '';
+  const y=+m[1], mo=+m[2], d=+m[3];
+  const dow = new Date(Date.UTC(y, mo-1, d)).getUTCDay();
+  const en = window.getLang && window.getLang()==='en';
+  return en ? `${SKD_EN_DOW[dow]} ${d} ${SKD_EN_MON[mo-1]} ${y}` : `${SKD_TH_DOW[dow]} ${d} ${SKD_TH_MON[mo-1]} ${y+543}`;
+}
+// small line under a date box
+function DateHint({ value }){
+  const l = skdDateLabel(value);
+  return l ? <div style={{ fontSize:11.5, color:'var(--text-3)', marginTop:4 }}>{l}</div> : null;
+}
+
 function Icon({ n, size=20, sw=1.7, cls="" }){
   return (
     <svg className={"ic "+cls} width={size} height={size} viewBox="0 0 24 24" fill="none"
