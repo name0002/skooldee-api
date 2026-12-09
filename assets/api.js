@@ -22,7 +22,12 @@
         var e = new Error('unauthorized'); e.status = 401; throw e;
       }
       return res.json().catch(function () { return { error: 'parse error' }; }).then(function (json) {
-        if (!res.ok) { var e2 = new Error(json.error || 'request failed'); e2.status = res.status; e2.body = json; throw e2; }
+        if (!res.ok) {
+          var msg = json.error || 'request failed';
+          // server permission refusals come back as a bare English "forbidden" — say it in Thai
+          if (res.status === 403 && msg === 'forbidden') { msg = 'บัญชีของคุณไม่มีสิทธิ์ทำรายการนี้ — ติดต่อเจ้าของโรงเรียน'; if (window.t) msg = window.t(msg); }
+          var e2 = new Error(msg); e2.status = res.status; e2.body = json; throw e2;
+        }
         return json;
       });
     });

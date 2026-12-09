@@ -114,7 +114,7 @@ function Dashboard({ go }){
           <h1 style={{ fontFamily:"var(--ff-display)", fontSize:26, fontWeight:700, margin:0, letterSpacing:"-0.02em" }}>{greeting} {DATA.SCHOOL.owner} 👋</h1>
           <p style={{ color:"var(--text-2)", margin:"5px 0 0", fontSize:14.5 }}>{t('วันนี้มี')} <b style={{color:"var(--primary-ink)"}}>{t('{n} คาบเรียน',{n:todayCount})}</b> · {t('มีนักเรียน {n} คนที่ต้องติดตาม',{n:followUp.length})}</p>
         </div>
-        <button className="btn btn-primary" onClick={()=>go("schedule")}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>
+        {(!DATA.can || DATA.can('schedule','manage')) && <button className="btn btn-primary" onClick={()=>go("schedule")}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>}
       </div>
 
       {showSetup && (
@@ -349,6 +349,9 @@ window.Dashboard = Dashboard;
 
 /* ===================== SCHEDULE ===================== */
 function Schedule(){
+  // booking, make-ups, events, online booking, dragging and empty-slot clicks all need
+  // schedule:manage (server-enforced). View-only staff (teachers by default) keep แจ้งลา.
+  const canEdit = DATA.can ? DATA.can('schedule','manage') : true;
   const [filter, setFilter] = useState("all");
   const [sel, setSel] = useState(null);   // selected class
   const [booking, setBooking] = useState(null); // {day,t} for new
@@ -555,6 +558,7 @@ function Schedule(){
           </div>
           <span className="hide-mobile" style={{ display:"contents" }}>
           <button className="btn btn-ghost" onClick={()=>setLeaveOpen(true)} title={t("แจ้งลา / บันทึกการลาของครู")}>🌴 <span className="hide-mobile">{t('แจ้งลา')}</span></button>
+          {canEdit && <>
           <button className="btn btn-ghost" onClick={()=>setMakeupOpen(true)} title={t("เพิ่มคาบเรียนชดเชยครั้งเดียว")}><Icon n="plus" size={16}/> {t('ชดเชย')}</button>
           {DATA._isLiveMode && (
             <button className="btn btn-ghost" onClick={()=>setMakeupReqOpen(v=>!v)} title={t("คำขอเรียนชดเชยจากผู้ปกครอง")}
@@ -566,6 +570,7 @@ function Schedule(){
           {DATA._isLiveMode && (planHas('booking')
             ? <button className="btn btn-ghost" onClick={()=>setSessionsOpen(true)} title={t("เปิดคลาสให้ผู้ปกครอง/นักเรียนจองออนไลน์เอง")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span></button>
             : <button className="btn btn-ghost" onClick={()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน'))} title={t("ฟีเจอร์ ACADEMY ขึ้นไป")}>📅 <span className="hide-mobile">{t('จองออนไลน์')}</span> <span style={{ fontSize:9, fontWeight:800, color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'1px 6px', borderRadius:10, marginLeft:2 }}>ACADEMY</span></button>)}
+          </>}
           </span>
           {/* phone: the same actions as a labelled menu (hover tooltips don't exist on touch) */}
           <div className="only-mobile" style={{ position:"relative" }}>
@@ -581,10 +586,10 @@ function Schedule(){
                 boxShadow:"0 10px 30px rgba(0,0,0,.14)", padding:6, display:"flex", flexDirection:"column" }}>
                 {[
                   { k:'leave', icon:'🌴', l:t('แจ้งลาครู'), go:()=>setLeaveOpen(true) },
-                  { k:'makeup', icon:'＋', l:t('เพิ่มคาบชดเชย'), go:()=>setMakeupOpen(true) },
-                  DATA._isLiveMode && { k:'req', icon:'🔄', l:t('คำขอชดเชยจากผู้ปกครอง'), badge:pendingMakeups, go:()=>setMakeupReqOpen(v=>!v) },
-                  { k:'events', icon:'🎉', l:t('อีเว้นท์ / วันหยุด'), go:()=>setEventsOpen(true) },
-                  DATA._isLiveMode && { k:'book', icon:'📅', l:t('เปิดจองออนไลน์'), go: planHas('booking')
+                  canEdit && { k:'makeup', icon:'＋', l:t('เพิ่มคาบชดเชย'), go:()=>setMakeupOpen(true) },
+                  canEdit && DATA._isLiveMode && { k:'req', icon:'🔄', l:t('คำขอชดเชยจากผู้ปกครอง'), badge:pendingMakeups, go:()=>setMakeupReqOpen(v=>!v) },
+                  canEdit && { k:'events', icon:'🎉', l:t('อีเว้นท์ / วันหยุด'), go:()=>setEventsOpen(true) },
+                  canEdit && DATA._isLiveMode && { k:'book', icon:'📅', l:t('เปิดจองออนไลน์'), go: planHas('booking')
                       ? ()=>setSessionsOpen(true)
                       : ()=>showToast(t('จองคลาสออนไลน์ใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน')) },
                 ].filter(Boolean).map(it=>(
@@ -599,7 +604,7 @@ function Schedule(){
               </div>
             </>}
           </div>
-          <button className="btn btn-primary" onClick={()=>setBooking({})}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>
+          {canEdit && <button className="btn btn-primary" onClick={()=>setBooking({})}><Icon n="plus" size={18}/> {t('จองคาบเรียน')}</button>}
         </div>
       </div>
 
@@ -660,7 +665,7 @@ function Schedule(){
             {/* day columns */}
             {byDay.map((evs,di)=>(
               <div key={di} className="sc-col" style={{ height:H, background: holidayCol[di] ? "color-mix(in oklch,#fde68a 30%,transparent)" : (di===TODAY_COL ? "color-mix(in oklch,var(--primary-soft) 45%,transparent)" : null) }}
-                onClick={(e)=>{ if(justDraggedRef.current) return; const r=e.currentTarget.getBoundingClientRect(); let min=DATA.DAY_START+Math.round((e.clientY-r.top)/DATA.PX_PER_MIN/30)*30; min=Math.max(DATA.DAY_START,Math.min(DATA.DAY_END-30,min)); setBooking({ day:di, start:fmtMin(min) }); }}>
+                onClick={(e)=>{ if(!canEdit || justDraggedRef.current) return; const r=e.currentTarget.getBoundingClientRect(); let min=DATA.DAY_START+Math.round((e.clientY-r.top)/DATA.PX_PER_MIN/30)*30; min=Math.max(DATA.DAY_START,Math.min(DATA.DAY_END-30,min)); setBooking({ day:di, start:fmtMin(min) }); }}>
                 {hours.map(h=>(<div key={h} className="sc-hour" style={{ top:topOf(h*60) }}></div>))}
                 {ghost && ghost.day===di && dragRef.current && (
                   <div style={{ position:'absolute', top:topOf(ghost.startMin)+1, height:dragRef.current.dur*DATA.PX_PER_MIN-2,
@@ -678,7 +683,7 @@ function Schedule(){
                   const dateStr = weekDateStrs[di];
                   const cancelExc = ev._slotId ? cancelByKey[ev._slotId+'|'+dateStr] : null;
                   const cancelled = !!cancelExc;
-                  const draggable = !ev._makeup && !cancelled;
+                  const draggable = canEdit && !ev._makeup && !cancelled;
                   return (
                     <div key={k} className="sc-ev"
                       onPointerDown={draggable ? (e)=>onEvDown(e, ev, di) : undefined}
@@ -734,7 +739,7 @@ function Schedule(){
               const rmName = roomCols[ci];
               return (
               <div key={ci} className="sc-col" style={{ height:H }}
-                onClick={(e)=>{ const r=e.currentTarget.getBoundingClientRect(); let min=DATA.DAY_START+Math.round((e.clientY-r.top)/DATA.PX_PER_MIN/30)*30; min=Math.max(DATA.DAY_START,Math.min(DATA.DAY_END-30,min)); setBooking({ day:roomDay, start:fmtMin(min), room: rmName===UNASSIGNED?undefined:rmName }); }}>
+                onClick={(e)=>{ if(!canEdit) return; const r=e.currentTarget.getBoundingClientRect(); let min=DATA.DAY_START+Math.round((e.clientY-r.top)/DATA.PX_PER_MIN/30)*30; min=Math.max(DATA.DAY_START,Math.min(DATA.DAY_END-30,min)); setBooking({ day:roomDay, start:fmtMin(min), room: rmName===UNASSIGNED?undefined:rmName }); }}>
                 {hours.map(h=>(<div key={h} className="sc-hour" style={{ top:topOf(h*60) }}></div>))}
                 {evs.map((ev,k)=>{
                   const cat = DATA.CATS[ev.cat] || Object.values(DATA.CATS)[0] || {};
@@ -861,19 +866,22 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
     setRoomBusy(false);
   };
 
+  // view-only schedule access (a teacher, by default): show the class, hide every change
+  // the server would refuse anyway — cancel/restore/delete/room edit
+  const canEdit = DATA.can ? DATA.can('schedule','manage') : true;
   let footer;
   if(c._makeup){
     footer = <>
-      <button className="btn btn-ghost" style={{ flex:1, color:'var(--danger)' }} onClick={delMakeup} disabled={busy}>{busy?t('กำลังลบ…'):t('ลบคาบชดเชย')}</button>
+      {canEdit && <button className="btn btn-ghost" style={{ flex:1, color:'var(--danger)' }} onClick={delMakeup} disabled={busy}>{busy?t('กำลังลบ…'):t('ลบคาบชดเชย')}</button>}
       <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> {t('เช็คชื่อ')}</button>
     </>;
   } else if(c._cancelled){
-    footer = <>
+    footer = canEdit ? <>
       <button className="btn btn-primary" style={{ flex:1 }} onClick={undoCancel} disabled={busy}>{busy?t('กำลังกู้คืน…'):t('↩ กู้คืนคาบนี้')}</button>
-    </>;
+    </> : <button className="btn btn-ghost" style={{ flex:1 }} onClick={onClose}>{t('ปิด')}</button>;
   } else {
     footer = <>
-      <button className="btn btn-ghost" style={{ flex:1 }} onClick={cancelThisDate} disabled={busy}>{busy?'…':t('ยกเลิกวันที่ {d}',{d:dateLabel})}</button>
+      {canEdit && <button className="btn btn-ghost" style={{ flex:1 }} onClick={cancelThisDate} disabled={busy}>{busy?'…':t('ยกเลิกวันที่ {d}',{d:dateLabel})}</button>}
       <button className="btn btn-primary" style={{ flex:1 }} onClick={onClose}><Icon n="check" size={17}/> {t('เช็คชื่อ')}</button>
     </>;
   }
@@ -907,7 +915,7 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
               ) : (
                 <span style={{ display:'inline-flex', gap:8, alignItems:'center' }}>
                   {c.room||'-'}
-                  <button className="btn btn-sm btn-ghost" style={{ padding:'3px 9px', fontSize:12 }} onClick={()=>setEditRoom(true)}>{t('แก้')}</button>
+                  {canEdit && <button className="btn btn-sm btn-ghost" style={{ padding:'3px 9px', fontSize:12 }} onClick={()=>setEditRoom(true)}>{t('แก้')}</button>}
                 </span>
               )}
             </span>
@@ -916,13 +924,13 @@ function ClassDrawer({ c, onClose, onCancel, showToast }){
         <div className="kv"><span className="k">{t('วันที่')}</span><span className="v">{dateLabel} · {c.start} – {c.end} {t('น.')}</span></div>
       </div>
 
-      {!c._makeup && !c._cancelled && (
+      {canEdit && !c._makeup && !c._cancelled && (
         <div style={{ fontSize:12.5, color:'var(--text-3)', lineHeight:1.6, marginBottom:14 }}>
           {t('💡 "ยกเลิกวันที่ {d}" จะยกเลิกเฉพาะสัปดาห์นี้ (คาบประจำสัปดาห์อื่นยังอยู่) · ถ้าต้องการเลื่อนไปวันอื่น ให้ยกเลิกแล้วกด "+ ชดเชย" เพิ่มคาบใหม่',{d:dateLabel})}
         </div>
       )}
 
-      {!c._makeup && (
+      {canEdit && !c._makeup && (
         <button className="btn btn-ghost btn-sm" style={{ color:'var(--danger)' }} onClick={handleCancel} disabled={delBusy}>
           <Icon n="x" size={13}/> {delBusy?t('กำลังลบ…'):t('ลบคาบนี้ถาวร (ทุกสัปดาห์)')}
         </button>
