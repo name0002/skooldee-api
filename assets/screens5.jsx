@@ -329,16 +329,9 @@ function LogoUploadCard({ showToast }){
 /* ===================== School Settings ===================== */
 function SchoolSettingsSection({ showToast }){
   useDataVersion(); // re-render whenever bumpData() fires (e.g. after initial data load)
-  const CATS = [
-    { v:'',            l:'ไม่ระบุ' },
-    { v:'music',       l:'🎵 ดนตรี' },
-    { v:'art',         l:'🎨 ศิลปะ / วาดรูป' },
-    { v:'performance', l:'🎭 การแสดง / เต้นรำ' },
-    { v:'language',    l:'🗣️ ภาษา' },
-    { v:'academic',    l:'📚 วิชาการ / กวดวิชา' },
-    { v:'sports',      l:'⚽ กีฬา' },
-    { v:'other',       l:'อื่นๆ' },
-  ];
+  // options come from SKD_SCHOOL_TYPES (app.jsx) so the sidebar shows the same label
+  const CATS = [{ v:'', l:'ไม่ระบุ' }].concat(
+    SKD_SCHOOL_TYPES.map(x=>({ v:x.v, l:(x.icon?x.icon+' ':'')+x.l })));
 
   const _m2t = (m)=> m==null ? '' : String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
   const _t2m = (t)=>{ if(!t) return null; const [h,mm]=t.split(':').map(Number); return h*60+(mm||0); };

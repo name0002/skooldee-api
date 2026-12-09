@@ -4,6 +4,24 @@
    Thai school names nearly all start with "โรงเรียน" / "สถาบัน", so the first
    character made every school "โ". Skip those prefixes and any leading Thai
    pre-vowel (เ แ โ ใ ไ) so the mark is the first real consonant/letter. */
+/* ---- school type: stored as a key ('music'), shown as a label ('ดนตรี') ----
+   Single source for the Settings dropdown and the sidebar subtitle. Values that
+   aren't keys (older sign-ups stored free Thai text) are shown as they are. */
+const SKD_SCHOOL_TYPES = [
+  { v:'music',       l:'ดนตรี',             icon:'🎵' },
+  { v:'art',         l:'ศิลปะ / วาดรูป',      icon:'🎨' },
+  { v:'performance', l:'การแสดง / เต้นรำ',    icon:'🎭' },
+  { v:'language',    l:'ภาษา',              icon:'🗣️' },
+  { v:'academic',    l:'วิชาการ / กวดวิชา',   icon:'📚' },
+  { v:'sports',      l:'กีฬา',              icon:'⚽' },
+  { v:'other',       l:'อื่นๆ',              icon:'' },
+];
+function skdSchoolTypeLabel(v){
+  if(!v) return '';
+  const hit = SKD_SCHOOL_TYPES.find(x=>x.v===v);
+  return hit ? t(hit.l) : String(v);
+}
+
 function skdSchoolMark(name){
   let s = String(name||'').trim().replace(/^(โรงเรียน|สถาบัน|ศูนย์)\s*/, '');
   s = s.replace(/^[เ-ไ]/, '');
@@ -395,7 +413,7 @@ function AuthRoot(){
       /* -- override DATA.SCHOOL -- */
       DATA.SCHOOL = {
         name: school.name,
-        sub: school.category||'',
+        sub: skdSchoolTypeLabel(school.category),
         mark: skdSchoolMark(school.name),
         owner: user.name||user.email,
         ownerRole: ({owner:'เจ้าของ',admin:'ผู้ดูแล',teacher:'ครูผู้สอน',finance:'การเงิน'})[user.role]||'ผู้ใช้งาน',
@@ -932,7 +950,7 @@ function AuthRoot(){
           DATA.SCHOOL.mark = skdSchoolMark(updated.name);
         }
         if(updated.category!==undefined)
-          DATA.SCHOOL.sub = updated.category||'';
+          DATA.SCHOOL.sub = skdSchoolTypeLabel(updated.category);
         if(updated.near_limit_threshold)
           DATA.setNearLimit(updated.near_limit_threshold);
         bumpData();
