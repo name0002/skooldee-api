@@ -464,6 +464,9 @@ function Students(){
   const pendingEnroll = (DATA.ENROLLMENTS||[]).length;
 
   const nearCount = DATA.STUDENTS.filter(DATA.isNearEnding).length;
+  // money columns + renewal selling are owner/finance work, not a teacher's
+  const canFinance = DATA.can('finance','view');
+  const canSell = DATA.can('students','manage');
   const list = DATA.STUDENTS.filter(s=>{
     const mq = !q || s.name.includes(q) || s.full.includes(q) || s.teacher.includes(q);
     const mc = cat==="all" || s.cats.includes(cat);
@@ -488,10 +491,10 @@ function Students(){
                 background: view===v?'var(--primary)':'transparent', color: view===v?'#fff':'var(--text-2)' }}>{l}</button>
             ))}
           </div>
-          {nearCount>0 && <button className="btn btn-ghost" onClick={()=>setBulkRenew(true)} style={{ color:"#06c755", borderColor:"color-mix(in oklch,#06c755 35%,var(--border))" }}><Icon n="bell" size={16}/> แจ้งใกล้หมด ({nearCount})</button>}
+          {nearCount>0 && canSell && <button className="btn btn-ghost" onClick={()=>setBulkRenew(true)} style={{ color:"#06c755", borderColor:"color-mix(in oklch,#06c755 35%,var(--border))" }}><Icon n="bell" size={16}/> แจ้งใกล้หมด ({nearCount})</button>}
           <button className="btn btn-ghost" title="ส่งออกรายชื่อนักเรียน CSV" onClick={()=>{
-            const rows=[['ชื่อ','ครู','ประเภท','สถานะ','แพ็กเกจ (ครั้ง)','คงเหลือ','ยอดค้างชำระ','เบอร์ผู้ปกครอง','ผู้ปกครอง','วันที่สมัคร'],
-              ...list.map(s=>[s.name,s.teacher,(s.cats||[]).join('/'),s.status,s.pkg,s.remaining,s.balance,s.phone,s.guardian,s.joined])];
+            const rows=[['ชื่อ','ครู','ประเภท','สถานะ','แพ็กเกจ (ครั้ง)','คงเหลือ',...(canFinance?['ยอดค้างชำระ']:[]),'เบอร์ผู้ปกครอง','ผู้ปกครอง','วันที่สมัคร'],
+              ...list.map(s=>[s.name,s.teacher,(s.cats||[]).join('/'),s.status,s.pkg,s.remaining,...(canFinance?[s.balance]:[]),s.phone,s.guardian,s.joined])];
             const esc=(v)=>{ const sv=String(v??''); return sv.includes(',')||sv.includes('"')?'"'+sv.replace(/"/g,'""')+'"':sv; };
             const csv=rows.map(r=>r.map(esc).join(',')).join('\r\n');
             const blob=new Blob(['﻿'+csv],{type:'text/csv;charset=utf-8;'});
@@ -538,7 +541,7 @@ function Students(){
         <table>
           <thead><tr>
             <th>นักเรียน</th><th className="hide-mobile">คลาส</th><th className="hide-mobile">ครูผู้สอน</th>
-            <th>คงเหลือ</th><th className="hide-mobile">สถานะ</th><th style={{textAlign:"right"}}>ยอดค้าง</th><th></th>
+            <th>คงเหลือ</th><th className="hide-mobile">สถานะ</th>{canFinance && <th style={{textAlign:"right"}}>ยอดค้าง</th>}<th></th>
           </tr></thead>
           <tbody>
             {list.map(s=>(
@@ -559,9 +562,9 @@ function Students(){
                   </div>
                 </td>
                 <td className="hide-mobile"><StatusBadge map={DATA.STATUS} k={s.status}/></td>
-                <td style={{ textAlign:"right" }}>{s.balance>0
+                {canFinance && <td style={{ textAlign:"right" }}>{s.balance>0
                   ? <span style={{ color:"var(--danger)", fontWeight:700 }}>{DATA.baht(s.balance)}</span>
-                  : <span style={{ color:"var(--text-3)" }}>—</span>}</td>
+                  : <span style={{ color:"var(--text-3)" }}>—</span>}</td>}
                 <td style={{ width:40 }}><button className="icon-btn" style={{ width:32, height:32, border:0 }}><Icon n="chevron" size={16}/></button></td>
               </tr>
             ))}
@@ -659,6 +662,8 @@ function PipelineBoard({ onOpen, showToast }){
 }
 
 function StudentDrawer({ s, onClose }){
+  const canFinance = DATA.can('finance','view');
+  const canSell = DATA.can('students','manage');
   const [edit, setEdit] = useState(false);
   const [line, setLine] = useState(false);
   const [givePts, setGivePts] = useState(false);
@@ -957,7 +962,9 @@ function StudentDrawer({ s, onClose }){
             <div style={{ display:"flex", alignItems:"center", gap:11, padding:"12px 14px", borderRadius:12, background:"var(--danger-soft)", marginBottom:16 }}>
               <div style={{ fontSize:20 }}>⚠️</div>
               <div style={{ flex:1, fontSize:13.5, color:"color-mix(in oklch,var(--danger) 80%,black)" }}>
-                <b>{ne.remaining<=0?(subjLabel?`วิชา${subjLabel}หมดแล้ว`:'คอร์สหมดแล้ว'):(subjLabel?`วิชา${subjLabel}ใกล้หมด`:'คอร์สใกล้หมด')}</b> — {ne.remaining<=0?'ควรชวนต่อคอร์ส':`เหลือ ${ne.remaining} ครั้ง ควรชวนต่อคอร์ส`}
+                <b>{ne.remaining<=0?(subjLabel?`วิชา${subjLabel}หมดแล้ว`:'คอร์สหมดแล้ว'):(subjLabel?`วิชา${subjLabel}ใกล้หมด`:'คอร์สใกล้หมด')}</b> — {canSell
+                  ? (ne.remaining<=0?'ควรชวนต่อคอร์ส':`เหลือ ${ne.remaining} ครั้ง ควรชวนต่อคอร์ส`)
+                  : (ne.remaining<=0?'ไม่เหลือครั้งเรียน':`เหลือ ${ne.remaining} ครั้ง`)}
               </div>
               <button className="btn btn-sm" style={{ background:"#06c755", color:"#fff" }} onClick={()=>setLine(true)}><Icon n="bell" size={14}/> LINE</button>
             </div>
@@ -965,7 +972,7 @@ function StudentDrawer({ s, onClose }){
 
           <div style={{ display:"flex", gap:12, marginBottom:18 }}>
             <MiniStat label={`คงเหลือ (${s.pkg} ครั้ง)`} val={s.remaining+" ครั้ง"} tone={DATA.isNearEnding(s)?"var(--danger)":"var(--ok)"}/>
-            <MiniStat label="ยอดค้างชำระ" val={s.balance>0?DATA.baht(s.balance):"ไม่มี"} tone={s.balance>0?"var(--danger)":"var(--text-3)"}/>
+            {canFinance && <MiniStat label="ยอดค้างชำระ" val={s.balance>0?DATA.baht(s.balance):"ไม่มี"} tone={s.balance>0?"var(--danger)":"var(--text-3)"}/>}
             <MiniStat label="แต้มสะสม" val={s.points} tone="var(--primary-ink)"
               onClick={()=>setGivePts(true)} hint="แตะเพื่อให้แต้มรางวัล"/>
           </div>

@@ -63,6 +63,7 @@ window.I18N.en = Object.assign(window.I18N.en || {}, {
   /* ---- no-access page ---- */
   'ไม่มีสิทธิ์เข้าถึงหน้านี้': 'No access to this page',
   'บัญชีของคุณไม่สามารถดูส่วนนี้ได้ — ติดต่อเจ้าของโรงเรียน': "Your account can't view this section — contact the school owner",
+  'ติดต่อเจ้าของโรงเรียนเพื่อเปิดใช้ฟีเจอร์นี้': 'Ask the school owner to turn on this feature',
   'กลับหน้าภาพรวม': 'Back to overview',
 
   /* ---- locked feature ---- */

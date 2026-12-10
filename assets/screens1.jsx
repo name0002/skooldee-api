@@ -174,7 +174,7 @@ function Dashboard({ go }){
         </div>
       )}
 
-      {DATA._isLiveMode && DATA._schoolRaw && DATA._schoolRaw.days_remaining !== null && (()=>{
+      {DATA._isLiveMode && DATA._schoolRaw && DATA._schoolRaw.days_remaining !== null && (!DATA.isSchoolAdmin || DATA.isSchoolAdmin()) && (()=>{
         const days = DATA._schoolRaw.days_remaining;
         const isExpired = days <= 0;
         const isWarning = days < 3;
@@ -200,7 +200,7 @@ function Dashboard({ go }){
         );
       })()}
 
-      {nearList.length>0 && (
+      {nearList.length>0 && (!DATA.can || DATA.can('students','manage')) && (
         <div onClick={()=>go("students")} style={{ display:"flex", alignItems:"center", gap:13, padding:"13px 16px", borderRadius:14,
           background:"var(--danger-soft)", border:"1px solid color-mix(in oklch,var(--danger) 22%,var(--border))", marginBottom:18, cursor:"pointer" }}>
           <div style={{ fontSize:22 }}>⚠️</div>

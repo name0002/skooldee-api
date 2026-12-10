@@ -1070,9 +1070,11 @@ function LockedFeature({ feat, onUpgrade, go }){
         color:'var(--accent-ink,#B45309)', background:'var(--accent-soft,#FEF3C7)', padding:'4px 12px', borderRadius:20, marginBottom:12 }}>{t('ACADEMY ขึ้นไป')}</span>
       <div style={{ fontWeight:800, fontSize:21, marginBottom:8 }}>{t(m.title)}</div>
       <div style={{ fontSize:14.5, color:'var(--text-2)', marginBottom:22, lineHeight:1.6 }}>{t(m.desc)}</div>
-      <button className="btn btn-primary" onClick={onUpgrade} style={{ minWidth:240 }}>
-        {t('เลือกแพ็กเกจ ACADEMY')}
-      </button>
+      {DATA.isSchoolAdmin()
+        ? <button className="btn btn-primary" onClick={onUpgrade} style={{ minWidth:240 }}>
+            {t('เลือกแพ็กเกจ ACADEMY')}
+          </button>
+        : <div style={{ fontSize:13.5, color:'var(--text-3)' }}>{t('ติดต่อเจ้าของโรงเรียนเพื่อเปิดใช้ฟีเจอร์นี้')}</div>}
       <div style={{ marginTop:14 }}>
         <button className="btn btn-ghost btn-sm" onClick={()=>go('dashboard')}>{t('กลับหน้าภาพรวม')}</button>
       </div>
@@ -1083,6 +1085,8 @@ function LockedFeature({ feat, onUpgrade, go }){
 if(!DATA._perms) DATA._perms = { scope:'all', pages:{} };
 // component-level helper: may the current user MANAGE (write) this page?
 DATA.can = function(pageId, level){ return PERM_LEVELS[pageLevel(pageId)] >= PERM_LEVELS[level||'view']; };
+// owner/admin = the people who run the school's plan & settings (same rule as the ตั้งค่า page)
+DATA.isSchoolAdmin = function(){ const r=(DATA._userRaw&&DATA._userRaw.role)||'owner'; return r==='owner'||r==='admin'; };
 const TITLES = {
   dashboard:  { t:"ภาพรวม", s:"สรุปกิจกรรมโรงเรียนวันนี้" },
   schedule:   { t:"ตารางเรียน", s:"จองและจัดการคาบเรียนรายสัปดาห์" },
@@ -1296,7 +1300,7 @@ function App({ liveLogout }){
             const sch = DATA._schoolRaw || {};
             const planType = sch.plan || 'trial';
             const planExpires = sch.plan_expires;
-            if(!DATA._isLiveMode) return null;
+            if(!DATA._isLiveMode || !DATA.isSchoolAdmin()) return null;
             const isPaid = ['studio','academy','enterprise'].includes(planType);
             const daysRaw = planExpires ? Math.ceil((new Date(planExpires)-Date.now())/86400_000) : null;
             const daysLeft = daysRaw===null ? null : Math.max(0, daysRaw);
@@ -1334,7 +1338,7 @@ function App({ liveLogout }){
               </div>
             );
           })()}
-          {nearN>0 && (
+          {nearN>0 && DATA.can('students','manage') && (
           <div className="side-card" style={{ marginBottom:10, background:"var(--danger-soft)", border:0 }}>
             <div style={{ fontSize:13, fontWeight:700, color:"color-mix(in oklch,var(--danger) 80%,black)" }}>{t('⚠️ คอร์สใกล้หมด {n} คน',{n:nearN})}</div>
             <div style={{ fontSize:12, color:"color-mix(in oklch,var(--danger) 65%,black)", margin:"3px 0 9px" }}>{t('ควรติดต่อชวนต่อคอร์ส')}</div>
