@@ -722,7 +722,7 @@ function Schedule(){
           <div style={{ textAlign:"center", padding:"42px 16px", color:"var(--text-3)", fontSize:14, lineHeight:1.6 }}>
             <div style={{ fontSize:30, marginBottom:8 }}>🚪</div>
             {t('ยังไม่มีห้องเรียนในตาราง')}<br/>
-            <span style={{ fontSize:12.5 }}>{t('กำหนดห้องได้ตอน "จองคาบเรียน" หรือในตั้งค่า › ประเภทวิชา')}</span>
+            {(!DATA.isSchoolAdmin || DATA.isSchoolAdmin()) && <span style={{ fontSize:12.5 }}>{t('กำหนดห้องได้ตอน "จองคาบเรียน" หรือในตั้งค่า › ประเภทวิชา')}</span>}
           </div>
         ) : (
         <div className="sc-wrap">

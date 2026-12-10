@@ -1070,7 +1070,9 @@ function StudentDrawer({ s, onClose }){
                                   title="ผู้ปกครองแตะลิงก์นี้แล้วกดส่ง = เชื่อม (ตั้ง LIFF ID ในตั้งค่าเพื่อให้เชื่อมอัตโนมัติไม่ต้องกดส่ง)">
                                   <Icon n="bell" size={13}/> คัดลอกลิงก์เชื่อม
                                 </button>
-                              : <span style={{ color:"var(--text-3)", fontSize:12 }}>เชื่อม LINE ในตั้งค่าก่อน เพื่อสร้างลิงก์</span>}
+                              : <span style={{ color:"var(--text-3)", fontSize:12 }}>{DATA.isSchoolAdmin()
+                                  ? "เชื่อม LINE ในตั้งค่าก่อน เพื่อสร้างลิงก์"
+                                  : "โรงเรียนยังไม่ได้เชื่อม LINE — แจ้งเจ้าของโรงเรียน"}</span>}
                             <button className="btn btn-sm btn-ghost" style={{ fontSize:12, padding:"4px 10px", fontFamily:"var(--ff-display)", letterSpacing:"0.02em" }}
                               onClick={()=>{ try{ navigator.clipboard.writeText(s.referral_code); showToast("คัดลอกรหัสแล้ว ✓"); }catch(e){} }}
                               title="หรือคัดลอกเฉพาะรหัสเชื่อมต่อ">{s.referral_code}</button>
@@ -1457,7 +1459,7 @@ function AssessModal({ student, onClose, onDone }){
                 </div>
               ))}
             </div>
-            <div style={{ fontSize:11.5, color:"var(--text-3)", marginTop:6 }}>แตะดาวเพื่อให้คะแนน · แตะดาวเดิมซ้ำเพื่อล้าง · เกณฑ์ปรับได้ที่ ตั้งค่า → เกณฑ์ประเมิน</div>
+            <div style={{ fontSize:11.5, color:"var(--text-3)", marginTop:6 }}>แตะดาวเพื่อให้คะแนน · แตะดาวเดิมซ้ำเพื่อล้าง{DATA.isSchoolAdmin() ? " · เกณฑ์ปรับได้ที่ ตั้งค่า → เกณฑ์ประเมิน" : ""}</div>
           </div>
 
           <div className="field"><label>วันที่ประเมิน</label>

@@ -154,9 +154,11 @@ const nearEndingInfo = (s)=>{
 const lineResultMsg = (r, okText)=>{
   if(r && r.sent) return okText || "ส่งผ่าน LINE แล้ว ✓";
   if(r && r.connected) return "ผู้ปกครองยังไม่ได้เชื่อม LINE";
-  if(r && r.error==='line_api_error') return "Token LINE ใช้ไม่ได้/หมดอายุ — ตรวจที่ ตั้งค่า → LINE";
+  // teachers can't open ตั้งค่า → point them at the owner instead of a locked page
+  const admin = !window.DATA || !window.DATA.isSchoolAdmin || window.DATA.isSchoolAdmin();
+  if(r && r.error==='line_api_error') return admin ? "Token LINE ใช้ไม่ได้/หมดอายุ — ตรวจที่ ตั้งค่า → LINE" : "LINE ของโรงเรียนใช้งานไม่ได้ — แจ้งเจ้าของโรงเรียนให้ตรวจการตั้งค่า LINE";
   if(r && (r.error==='network'||r.error===true)) return "เชื่อมต่อ LINE ไม่สำเร็จ ลองใหม่อีกครั้ง";
-  return "ยังไม่ได้ตั้งค่า LINE (ไปที่ ตั้งค่า → LINE)";
+  return admin ? "ยังไม่ได้ตั้งค่า LINE (ไปที่ ตั้งค่า → LINE)" : "โรงเรียนยังไม่ได้ตั้งค่า LINE — แจ้งเจ้าของโรงเรียน";
 };
 
 // Who receives a student's LINE messages → relationship-aware wording (mirrors the
