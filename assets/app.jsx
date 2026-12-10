@@ -1266,6 +1266,14 @@ function App({ liveLogout }){
   const visibleNav = NAV.filter(n=>canAccess(n.id, role));
   const mobNav = visibleNav.filter(n=>!n._adminOnly);
   const allowed = canAccess(page, role);
+  // the remembered page (bm-page) may belong to someone else who used this device
+  // (e.g. the owner's ตั้งค่า) → open this user's first allowed page, not a 🔒 screen
+  React.useEffect(()=>{
+    if(!allowed && visibleNav.length){
+      const home = visibleNav.find(n=>n.id==='dashboard') || visibleNav[0];
+      if(home.id!==page) go(home.id);
+    }
+  }, [allowed, page, role]);
   const Screen = { dashboard:Dashboard, schedule:Schedule, attendance:Attendance, homework:Homework, students:Students, teachers:Teachers, finance:Finance, referrals:Referrals, reports:Reports, settings:Settings, superadmin:SuperAdmin }[page];
   const ti = TITLES[page];
 
