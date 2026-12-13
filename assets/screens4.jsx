@@ -523,6 +523,8 @@ function Referrals(){
   const [line, setLine] = useState(null);   // referral being shared
   const [toast, showToast] = useToast();
 
+  const canManage = DATA.can('referrals','manage');   // view-only: the server refuses writes
+
   const all = DATA.REFERRALS;
   const counts = {
     joined: all.filter(r=>r.status==="joined").length,
@@ -551,7 +553,7 @@ function Referrals(){
           <div style={{ fontFamily:"var(--ff-display)", fontWeight:700, fontSize:19 }}>แนะนำเพื่อน</div>
           <div style={{ fontSize:13, color:"var(--text-3)" }}>ผู้แนะนำรับ {DATA.REF_REWARD} แต้มเมื่อเพื่อนสมัครเรียน</div>
         </div>
-        <button className="btn btn-primary" onClick={()=>setInvite(true)}><Icon n="plus" size={18}/> เพิ่มการแนะนำ</button>
+        {canManage && <button className="btn btn-primary" onClick={()=>setInvite(true)}><Icon n="plus" size={18}/> เพิ่มการแนะนำ</button>}
       </div>
 
       <div className="stat-grid" style={{ gridTemplateColumns:"repeat(4,1fr)", marginBottom:18 }}>
@@ -591,7 +593,7 @@ function Referrals(){
                   <div className="hw-actions">
                     {r.status==="invited" && <button className="btn btn-sm" style={{ background:"#06c755", color:"#fff" }} onClick={()=>setLine(r)}><Icon n="bell" size={14}/> LINE</button>}
                     {r.status!=="joined"
-                      ? <button className="btn btn-soft btn-sm" onClick={()=>convert(r)}>{r.status==="invited"?"→ ทดลอง":"→ สมัครแล้ว"}</button>
+                      ? (canManage && <button className="btn btn-soft btn-sm" onClick={()=>convert(r)}>{r.status==="invited"?"→ ทดลอง":"→ สมัครแล้ว"}</button>)
                       : <button className="btn btn-ghost btn-sm" disabled style={{ opacity:.6 }}>เสร็จสิ้น</button>}
                   </div>
                 </div>

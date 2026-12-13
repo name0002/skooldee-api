@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
 import { wrap, required, bad } from '../util.js';
-import { requireFeature, ownStudentIds } from '../auth.js';
+import { requireFeature, requirePage, ownStudentIds } from '../auth.js';
 
 const r = Router();
 const requireReferrals = requireFeature('points', 'ระบบแนะนำเพื่อนใช้ได้ในแผน ACADEMY ขึ้นไป — อัปเกรดเพื่อเปิดใช้งาน');
+// writes hand out points, so they need referrals:manage (teachers have none by default)
+const canManage = requirePage('referrals', 'manage');
+const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, req.teacherId).includes(Number(id));
 const REFERRER_REWARD = 200; // matches prototype
 // No friend reward is granted. A "friend" here is just a name and phone on the referral row —
 // they aren't a student, and nothing links them to one if they later enrol, so there is no
@@ -38,9 +41,9 @@ r.get('/', wrap((req, res) => {
 }));
 
 // POST /api/referrals — record an invite from a student
-r.post('/', requireReferrals, wrap((req, res) => {
+r.post('/', canManage, requireReferrals, wrap((req, res) => {
   const b = required(req.body, ['referrer_student_id', 'friend_name']);
-  if (!get('SELECT id FROM students WHERE id = ? AND school_id = ?', b.referrer_student_id, req.schoolId))
+  if (!ownsStudent(req, b.referrer_student_id) || !get('SELECT id FROM students WHERE id = ? AND school_id = ?', b.referrer_student_id, req.schoolId))
     throw bad('referrer not found', 404);
   const result = run(
     'INSERT INTO referrals (school_id, referrer_student_id, friend_name, friend_phone, status) VALUES (?,?,?,?,?)',
@@ -49,9 +52,9 @@ r.post('/', requireReferrals, wrap((req, res) => {
 }));
 
 // PATCH /api/referrals/:id — advance status. On 'subscribed', award points to referrer.
-r.patch('/:id', requireReferrals, wrap((req, res) => {
+r.patch('/:id', canManage, requireReferrals, wrap((req, res) => {
   const ref = get('SELECT * FROM referrals WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
-  if (!ref) throw bad('referral not found', 404);
+  if (!ref || !ownsStudent(req, ref.referrer_student_id)) throw bad('referral not found', 404);
   const status = req.body.status;
   if (!['invited', 'trial', 'subscribed'].includes(status)) throw bad('invalid status');
 
