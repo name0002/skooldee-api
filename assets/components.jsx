@@ -468,7 +468,8 @@ function LineNotify({ student, homework, referral, onClose, onSent }){
     const detail = homework.detail && homework.detail!=="-" ? homework.detail : '';
     if(tpl){
       // school's custom template wins — placeholders resolve per-recipient
-      return tpl
+      // no due date → drop the whole "ส่งภายใน …" line (if it holds nothing else) instead of leaving it dangling
+      return (homework.due ? tpl : tpl.replace(/^[^\n{}]*\{กำหนดส่ง\}[^\n{}]*\n?/gm, ''))
         .replace(/\{ผู้รับ\}/g, w.greet)
         .replace(/\{ชื่อ\}/g, nm)
         .replace(/\{หัวข้อ\}/g, homework.title||'')
@@ -482,8 +483,7 @@ function LineNotify({ student, homework, referral, onClose, onSent }){
 
 วิชา${(DATA.CATS[homework.cat]||{}).label||homework.cat} · ${homework.teacher}
 📝 ${homework.title}
-${detail ? detail+"\n" : ""}⏰ ส่งภายใน ${skdDateLabel(homework.due,'th')||homework.due}
-
+${detail ? detail+"\n" : ""}${homework.due ? `⏰ ส่งภายใน ${skdDateLabel(homework.due,'th')||homework.due}\n` : ""}
 ${w.care}`;
   };
   const [msg, setMsg] = useState( referral ?

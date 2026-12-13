@@ -122,7 +122,7 @@ function mapApiHomework(hw){
     teacher: stu.teacher||'-',
     title: hw.title||'-',
     detail: hw.detail||'-',
-    due: hw.due_date||DATA.bkkDate(),
+    due: hw.due_date||'',   // '' = no deadline; never invent one
     status: hw.status||'pending',
     notified: !!hw.notified,
     assigned: (hw.created_at||'').slice(0,10),
@@ -821,7 +821,7 @@ function AuthRoot(){
           id:tempId, _dbId:null, _studentDbId:payload._studentDbId,
           student:payload.student||'-', cat:payload.cat||'piano',
           teacher:payload.teacher||'-', title:payload.title||'-',
-          detail:payload.detail||'-', due:payload.due||DATA.bkkDate(),
+          detail:payload.detail||'-', due:payload.due||'',
           status:'pending', notified:payload.notified||false,
           assigned:DATA.bkkDate(),
         };
