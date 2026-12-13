@@ -1,7 +1,8 @@
 import { Router } from 'express';
-import { wrap, required } from '../util.js';
+import { wrap, required, bad } from '../util.js';
 import { get, run } from '../db.js';
 import { planAllows } from '../plans.js';
+import { ownStudentIds } from '../auth.js';
 
 const r = Router();
 
@@ -24,6 +25,8 @@ const r = Router();
  */
 r.post('/line', wrap(async (req, res) => {
   const { message, student_id } = required(req.body, ['message']);
+  // a teacher scoped to 'own' may only message their own students' parents (404 — don't leak existence)
+  if (student_id && req.scopeOwn && !ownStudentIds(req.schoolId, req.teacherId).includes(Number(student_id))) throw bad('student not found', 404);
   // prefer the school's own token (set in Settings), fall back to a global env token
   const school = get('SELECT line_token, plan, plan_expires FROM schools WHERE id = ?', req.schoolId);
   const token = (school && school.line_token) || process.env.LINE_CHANNEL_ACCESS_TOKEN || null;
