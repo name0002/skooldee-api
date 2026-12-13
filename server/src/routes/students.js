@@ -60,10 +60,12 @@ const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, re
 // What a student owes is finance data (same rule as the dashboard KPIs): without
 // finance:view the field is left out of every response here, and PATCH ignores it —
 // that user's edit form never had the real number, so saving it would wipe the debt to 0.
+// parent_token goes too: it opens the parent portal, which shows the balance and bills.
+// They can still help a parent link LINE with the referral_code link, which opens nothing.
 const seesMoney = (req) => pageAllows(req.perms, 'finance', 'view');
 const forViewer = (req, s) => {
   if (!s || seesMoney(req)) return s;
-  const { balance_due, ...rest } = s;
+  const { balance_due, parent_token, ...rest } = s;
   return rest;
 };
 
