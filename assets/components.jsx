@@ -42,12 +42,13 @@ const SKD_TH_MON = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.'
 const SKD_TH_DOW = ['อา.','จ.','อ.','พ.','พฤ.','ศ.','ส.'];
 const SKD_EN_MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const SKD_EN_DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-function skdDateLabel(iso){
+// lang: force a language (LINE messages to parents are always Thai); default = app language
+function skdDateLabel(iso, lang){
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso||''));
   if(!m) return '';
   const y=+m[1], mo=+m[2], d=+m[3];
   const dow = new Date(Date.UTC(y, mo-1, d)).getUTCDay();
-  const en = window.getLang && window.getLang()==='en';
+  const en = (lang || (window.getLang && window.getLang()))==='en';
   return en ? `${SKD_EN_DOW[dow]} ${d} ${SKD_EN_MON[mo-1]} ${y}` : `${SKD_TH_DOW[dow]} ${d} ${SKD_TH_MON[mo-1]} ${y+543}`;
 }
 // small line under a date box
@@ -472,7 +473,7 @@ function LineNotify({ student, homework, referral, onClose, onSent }){
         .replace(/\{ชื่อ\}/g, nm)
         .replace(/\{หัวข้อ\}/g, homework.title||'')
         .replace(/\{รายละเอียด\}/g, detail)
-        .replace(/\{กำหนดส่ง\}/g, homework.due||'')
+        .replace(/\{กำหนดส่ง\}/g, skdDateLabel(homework.due,'th')||homework.due||'')
         .replace(/[ \t]*\n{3,}/g, '\n\n');
     }
     const subj = w.isSelf ? 'ค่ะ' : `ของ${w.studentRef}`;
@@ -481,7 +482,7 @@ function LineNotify({ student, homework, referral, onClose, onSent }){
 
 วิชา${(DATA.CATS[homework.cat]||{}).label||homework.cat} · ${homework.teacher}
 📝 ${homework.title}
-${detail ? detail+"\n" : ""}⏰ ส่งภายใน ${homework.due}
+${detail ? detail+"\n" : ""}⏰ ส่งภายใน ${skdDateLabel(homework.due,'th')||homework.due}
 
 ${w.care}`;
   };

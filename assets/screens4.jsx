@@ -208,7 +208,7 @@ function HwGroupCard({ g, onToggleDone, onLine, onRepeat, onDeleteGroup, onDelet
           </div>
           {g.detail&&g.detail!=="-" && <div style={{ fontSize:13, color:"var(--text-2)", marginTop:5 }}>{g.detail}</div>}
           <div style={{ fontSize:12.5, marginTop:5, color: g.over?"var(--danger)":"var(--text-3)", fontWeight: g.over?700:400, display:"flex", alignItems:"center", gap:5 }}>
-            <Icon n="clock" size={13}/> ส่งภายใน {g.due}{g.over?" · มีงานเกินกำหนด":""}
+            <Icon n="clock" size={13}/> ส่งภายใน {skdDateLabel(g.due)||g.due}{g.over?" · มีงานเกินกำหนด":""}
           </div>
         </div>
         <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:7, minWidth:118 }}>

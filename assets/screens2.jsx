@@ -1097,7 +1097,7 @@ function StudentDrawer({ s, onClose }){
                 Nothing could look it up and no form accepted it, so it only invited staff to
                 hand out a code that did nothing. The referral tally below is real. */}
             <div className="kv"><span className="k">แนะนำเพื่อนสำเร็จ</span><span className="v">{DATA.refStats(s.name).joined} คน · +{DATA.refStats(s.name).earned} แต้ม</span></div>
-            <div className="kv"><span className="k">วันที่สมัคร</span><span className="v">{s.joined}</span></div>
+            <div className="kv"><span className="k">วันที่สมัคร</span><span className="v">{skdDateLabel(s.joined)||s.joined}</span></div>
           </div>
 
           <div className="section-title" style={{ fontSize:15, marginBottom:10 }}>การบ้านล่าสุด</div>
@@ -1106,7 +1106,7 @@ function StudentDrawer({ s, onClose }){
               <div key={h.id} style={{ display:"flex", alignItems:"center", gap:10, fontSize:13.5 }}>
                 <span style={{ width:8, height:8, borderRadius:"50%", background: h.status==="done"?"var(--ok)":(DATA.isOverdue(h)?"var(--danger)":"var(--warn)") }}></span>
                 <span style={{ flex:1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{h.title}</span>
-                <span style={{ color:"var(--text-3)", fontSize:12 }}>{h.status==="done"?"ส่งแล้ว":h.due}</span>
+                <span style={{ color:"var(--text-3)", fontSize:12 }}>{h.status==="done"?"ส่งแล้ว":(skdDateLabel(h.due)||h.due)}</span>
               </div>
             ))}
             {DATA.HOMEWORK.filter(h=>h.student===s.name).length===0 && <div style={{ fontSize:13, color:"var(--text-3)" }}>— ยังไม่มีการบ้าน —</div>}
