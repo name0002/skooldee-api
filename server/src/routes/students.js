@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { all, get, run, tierOf, newStudentLinkCode } from '../db.js';
 import { wrap, required, bad, nearLimitInfo, courseExpiryInfo, addDaysISO, todayBkk } from '../util.js';
-import { requirePage, ownStudentIds } from '../auth.js';
+import { requirePage, pageAllows, ownStudentIds } from '../auth.js';
 import { effectivePlan, planAllows } from '../plans.js';
 import { applyDiscount } from './finance.js';
 
@@ -56,6 +56,16 @@ export function assertStudentCap(sid, adding = 1) {
 const canManage = requirePage('students', 'manage');
 // for a teacher scoped to 'own', verify a student is one of theirs (else 404 — don't leak existence)
 const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, req.teacherId).includes(Number(id));
+
+// What a student owes is finance data (same rule as the dashboard KPIs): without
+// finance:view the field is left out of every response here, and PATCH ignores it —
+// that user's edit form never had the real number, so saving it would wipe the debt to 0.
+const seesMoney = (req) => pageAllows(req.perms, 'finance', 'view');
+const forViewer = (req, s) => {
+  if (!s || seesMoney(req)) return s;
+  const { balance_due, ...rest } = s;
+  return rest;
+};
 
 // Every status a student may hold: the four pipeline stages the board renders, plus the two
 // post-enrolment states. This has to be enforced, because status is the switch behind far
@@ -147,7 +157,7 @@ r.post('/bulk', wrap((req, res) => {
     if (!s || !s.name || !String(s.name).trim()) continue;
     created.push(insertStudent(req.schoolId, { ...s, name: String(s.name).trim() }));
   }
-  res.status(201).json({ created: created.length, students: created });
+  res.status(201).json({ created: created.length, students: created.map((s) => forViewer(req, s)) });
 }));
 
 // GET /api/students?near_limit=1&q=&category=
@@ -196,7 +206,7 @@ r.get('/', wrap((req, res) => {
     const q = String(req.query.q).toLowerCase();
     list = list.filter((s) => (s.name + ' ' + (s.nickname || '')).toLowerCase().includes(q));
   }
-  res.json(list);
+  res.json(list.map((s) => forViewer(req, s)));
 }));
 
 r.get('/:id', wrap((req, res) => {
@@ -205,7 +215,7 @@ r.get('/:id', wrap((req, res) => {
   if (!s) throw bad('student not found', 404);
   const homework = all('SELECT * FROM homework WHERE student_id = ? AND school_id = ? ORDER BY created_at DESC LIMIT 10', s.id, req.schoolId);
   const points = all('SELECT * FROM points_ledger WHERE student_id = ? AND school_id = ? ORDER BY created_at DESC LIMIT 10', s.id, req.schoolId);
-  res.json({ ...s, tier: tierOf(s.points), homework, points_history: points });
+  res.json({ ...forViewer(req, s), tier: tierOf(s.points), homework, points_history: points });
 }));
 
 r.post('/', canManage, wrap((req, res) => {
@@ -217,7 +227,7 @@ r.post('/', canManage, wrap((req, res) => {
   if (b.bill && b.bill.enabled) invoiceId = createEnrollmentInvoice(req.schoolId, student, b.bill);
   // re-read so balance_due reflects an unpaid enrollment bill
   const fresh = get('SELECT * FROM students WHERE id = ? AND school_id = ?', student.id, req.schoolId);
-  res.status(201).json({ ...fresh, _invoice_id: invoiceId });
+  res.status(201).json({ ...forViewer(req, fresh), _invoice_id: invoiceId });
 }));
 
 // PATCH /api/students/:id — partial update of editable fields
@@ -226,7 +236,8 @@ r.patch('/:id', canManage, wrap((req, res) => {
   const s = get('SELECT * FROM students WHERE id = ? AND school_id = ?', req.params.id, req.schoolId);
   if (!s) throw bad('student not found', 404);
   const fields = ['name', 'nickname', 'age', 'birthday', 'parent_name', 'parent_phone', 'line_id', 'category',
-    'teacher_id', 'package_id', 'sessions_remaining', 'sessions_total', 'balance_due', 'status', 'goal', 'email', 'recipient_type', 'honorific'];
+    'teacher_id', 'package_id', 'sessions_remaining', 'sessions_total', 'status', 'goal', 'email', 'recipient_type', 'honorific',
+    ...(seesMoney(req) ? ['balance_due'] : [])];
   if ('status' in req.body) assertStatus(req.body.status);
   // reactivating a paused/inactive student into 'active' consumes a plan seat — enforce the same cap as POST /
   if ('status' in req.body && req.body.status === 'active' && s.status !== 'active') assertStudentCap(req.schoolId, 1);
@@ -281,7 +292,7 @@ r.patch('/:id', canManage, wrap((req, res) => {
   }
   if (!sets.length) throw bad('no fields to update');
   run(`UPDATE students SET ${sets.join(', ')} WHERE id = ? AND school_id = ?`, ...vals, s.id, req.schoolId);
-  res.json(get('SELECT * FROM students WHERE id = ? AND school_id = ?', s.id, req.schoolId));
+  res.json(forViewer(req, get('SELECT * FROM students WHERE id = ? AND school_id = ?', s.id, req.schoolId)));
 }));
 
 // POST /api/students/:id/unlink-line — disconnect the linked LINE account so the

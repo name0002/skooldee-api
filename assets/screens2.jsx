@@ -741,7 +741,7 @@ function StudentDrawer({ s, onClose }){
       email:(f.email||"").trim()||null, goal:(f.goal||"").trim()||null, recipient:f.recipient||"parent",
       honorific:f.honorific||"auto",
       packages,
-      status:f.status, balance:Math.max(0,Number(f.balance)||0),
+      status:f.status, ...(canFinance ? { balance:Math.max(0,Number(f.balance)||0) } : {}),
       categories:(f.cats&&f.cats.length)?f.cats:s.cats,
       billing_enabled:!!f.billing_enabled,
       billing_package_id:f.billing_enabled ? (f.billing_package_id||null) : null,
@@ -947,7 +947,7 @@ function StudentDrawer({ s, onClose }){
               )}
             </div>
             ); })()}
-          <div className="field"><label>ยอดค้างชำระ (฿)</label><input type="number" value={f.balance} onChange={e=>set("balance",e.target.value)}/></div>
+          {canFinance && <div className="field"><label>ยอดค้างชำระ (฿)</label><input type="number" value={f.balance} onChange={e=>set("balance",e.target.value)}/></div>}
           <div style={{marginTop:8,textAlign:'center'}}>
             <button className="btn btn-ghost btn-sm" style={{color:'var(--danger)'}} onClick={del} disabled={delBusy}>
               <Icon n="x" size={13}/> {delBusy?'กำลังลบ…':'ลบนักเรียนคนนี้ออกจากระบบ'}
