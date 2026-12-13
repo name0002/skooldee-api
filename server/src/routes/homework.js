@@ -93,7 +93,8 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
       const tpl = sch && sch.homework_message_template && sch.homework_message_template.trim();
       if (tpl) {
         // school's custom template — placeholders resolve per-student (relationship-aware)
-        text = tpl
+        // no due date → drop a line that only says "ส่งภายใน {กำหนดส่ง}" (same as the app's LINE button)
+        text = (v.due_date ? tpl : tpl.replace(/^[^\n{}]*\{กำหนดส่ง\}[^\n{}]*\n?/gm, ''))
           .replace(/\{ผู้รับ\}/g, w.greet)
           .replace(/\{ชื่อ\}/g, name || '')
           .replace(/\{หัวข้อ\}/g, v.title)
