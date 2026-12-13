@@ -14,6 +14,14 @@ const ownsStudent = (req, id) => !req.scopeOwn || ownStudentIds(req.schoolId, re
 // never stored, but it is accepted so any legacy row carrying it can still be written back.)
 const HW_STATUSES = ['pending', 'done', 'overdue'];
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+// "พฤ. 17 ธ.ค. 2569" — how the app shows dates (skdDateLabel); parents shouldn't get raw ISO
+const TH_MON = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+const TH_DOW = ['อา.', 'จ.', 'อ.', 'พ.', 'พฤ.', 'ศ.', 'ส.'];
+const thDate = (iso) => {
+  if (!ISO_DATE.test(iso || '')) return iso || '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return `${TH_DOW[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${d} ${TH_MON[m - 1]} ${y + 543}`;
+};
 const TITLE_MAX = 200;
 const DETAIL_MAX = 2000;
 
@@ -90,7 +98,7 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
           .replace(/\{ชื่อ\}/g, name || '')
           .replace(/\{หัวข้อ\}/g, v.title)
           .replace(/\{รายละเอียด\}/g, v.detail || '')
-          .replace(/\{กำหนดส่ง\}/g, v.due_date || '')
+          .replace(/\{กำหนดส่ง\}/g, thDate(v.due_date))
           .replace(/[ \t]*\n{3,}/g, '\n\n');       // tidy blank lines left by empty placeholders
       } else {
         // built-in default — "ของน้องX" for guardians, direct for adult self-learners
@@ -98,7 +106,7 @@ r.post('/', canManage, requireFeature('homework', 'การบ้านใช�
         text =
           `📚 แจ้งการบ้าน${subj}\n\n📝 ${v.title}` +
           (v.detail ? `\n${v.detail}` : '') +
-          (v.due_date ? `\n⏰ ส่งภายใน ${v.due_date}` : '') +
+          (v.due_date ? `\n⏰ ส่งภายใน ${thDate(v.due_date)}` : '') +
           `\n\n${w.care}`;
       }
     }
