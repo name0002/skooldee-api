@@ -146,7 +146,7 @@ function insertStudent(sid, b) {
 }
 
 // POST /api/students/bulk — import many students at once (from CSV/Excel paste)
-r.post('/bulk', wrap((req, res) => {
+r.post('/bulk', canManage, wrap((req, res) => {
   const list = Array.isArray(req.body.students) ? req.body.students : [];
   if (!list.length) throw bad('no students to import');
   if (list.length > 500) throw bad('too many rows (max 500)');
